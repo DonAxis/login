@@ -63,5 +63,21 @@ const INSTRUMENTO = {
         'El docente mantuvo una actitud respetuosa hacia los estudiantes.'
       ]
     }
+  ],
+
+  // Ejes para la gráfica de radar del panel del coordinador (fase 2).
+  // Solo agrupa preguntas para mostrar resultados: NO cambia el cuestionario ni
+  // los datos guardados (las 21 respuestas se guardan completas), así que se
+  // puede reagrupar cuando se quiera sin subir "version".
+  // Números = posición de la pregunta (1–21, en el orden de arriba).
+  ejesRadar: [
+    { nombre: 'Puntualidad y asistencia', preguntas: [1, 2] },
+    { nombre: 'Claridad del programa',    preguntas: [4, 5, 6] },
+    { nombre: 'Dominio y explicación',    preguntas: [11, 12] },
+    { nombre: 'Métodos y recursos',       preguntas: [7, 10, 13] },
+    { nombre: 'Atención a dudas',         preguntas: [8, 9] },
+    { nombre: 'Evaluación justa',         preguntas: [3, 14, 15, 16] },
+    { nombre: 'Participación e interés',  preguntas: [17, 20] },
+    { nombre: 'Respeto y apertura',       preguntas: [18, 19, 21] }
   ]
 };

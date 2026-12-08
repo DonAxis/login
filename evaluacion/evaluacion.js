@@ -258,9 +258,10 @@ function pantallaLogin(mensajeError = '') {
 
     <div class="anonimo">
       ${ico('escudo', 'anonimo-ico')}
-      <div><strong>Es anónima.</strong> Pedimos tu matrícula solo para mostrarte tus profesores
-      y evitar que alguien evalúe dos veces. Tus respuestas se guardan <strong>sin tu nombre
-      ni tu matrícula</strong>: nadie puede saber qué contestaste.</div>
+      <div><strong class="anonimo-titulo">Esta evaluación es completamente anónima.</strong>
+      Se pide tu matrícula únicamente para que puedas evaluar a tus profesores y evitar que
+      alguien evalúe dos veces. Tus respuestas se guardan <strong>sin tu nombre ni tu matrícula</strong>:
+      <strong>nadie puede saber qué contestaste.</strong></div>
     </div>
 
     <form id="formLogin" class="tarjeta" novalidate>
