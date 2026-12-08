@@ -72,6 +72,10 @@ La función se crea en esa misma región (ver paso 3).
    y, si hay, un alumno dado de **baja** (debe decir `inactivo`).
 6. Abre "Ver respuesta completa" y confirma que **no** aparecen tutor ni teléfono.
 
+> ✅ **Probada** con alumno real (Alejandra, TI-1501: 0.2 s, PDF ok) y **publicada**: `index.html` usa la
+> ventanilla desde noviembre 2026, con respaldo automático al método anterior si falla.
+> Siguiente etapa: cerrar las reglas de Firestore — ver "Pendientes futuros" en `CLAUDE.md`.
+
 ## Paso 6 — Avisar
 Mándame la URL y el resultado de las pruebas. Con eso preparo el siguiente cambio
 (que la página del alumno use la ventanilla), que también se puede deshacer con un push.

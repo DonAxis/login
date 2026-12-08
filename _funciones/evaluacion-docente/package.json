@@ -1,0 +1,13 @@
+{
+  "name": "evaluacion-docente",
+  "version": "1.0.0",
+  "description": "Ventanilla de la evaluación de profesores (SICE ILB)",
+  "main": "index.js",
+  "engines": {
+    "node": "24"
+  },
+  "dependencies": {
+    "@google-cloud/functions-framework": "^3.4.0",
+    "firebase-admin": "^13.0.0"
+  }
+}

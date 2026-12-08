@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#6A2135">
+  <title>Evaluación Docente — ILB</title>
+  <link rel="preconnect" href="https://evaluacion-docente-1094486519116.northamerica-south1.run.app">
+  <link rel="stylesheet" href="evaluacion.css">
+</head>
+<body>
+  <!-- Barra superior: aparece durante el cuestionario -->
+  <header id="barra" class="barra" hidden>
+    <div class="barra-fila">
+      <span id="barraNivel" class="barra-nivel"></span>
+      <span id="barraGuardado" class="barra-guardado">Guardado ✓</span>
+    </div>
+    <div class="progreso"><div id="progresoRelleno" class="progreso-relleno"></div></div>
+    <div class="barra-fila barra-sub">
+      <span id="barraPregunta"></span>
+      <span id="barraTiempo"></span>
+    </div>
+  </header>
+
+  <main id="app" class="app"></main>
+
+  <!-- Botones inferiores: aparecen durante el cuestionario -->
+  <footer id="pie" class="pie" hidden>
+    <button id="btnAtras" class="btn btn-sec" type="button">‹ Atrás</button>
+    <button id="btnSiguiente" class="btn btn-pri" type="button">Siguiente ›</button>
+  </footer>
+
+  <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+  <script src="preguntas.js"></script>
+  <script src="evaluacion.js"></script>
+</body>
+</html>
