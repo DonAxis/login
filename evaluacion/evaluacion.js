@@ -252,7 +252,6 @@ function pantallaLogin(mensajeError = '') {
   }
   app.innerHTML = `
     <section class="portada">
-      <img class="portada-logo" src="../sice/assets/ilb.png" alt="Instituto Leonardo Bravo" width="390" height="179">
       <h1>Evaluación Docente</h1>
       <p>Tu opinión ayuda a mejorar las clases del próximo ciclo.</p>
     </section>
