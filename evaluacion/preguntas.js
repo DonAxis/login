@@ -11,11 +11,12 @@ const INSTRUMENTO = {
     { valor: 4, texto: 'De acuerdo' },
     { valor: 5, texto: 'Totalmente de acuerdo' }
   ],
+  // icono: nombre de un dibujo de ICONOS en evaluacion.js
   // 0 = "No aplica" (se guarda como 0 y se excluye de los promedios)
   dimensiones: [
     {
       nombre: 'Responsabilidad',
-      icono: '⏰',
+      icono: 'reloj',
       descripcion: 'Puntualidad, asistencia y claridad sobre el programa.',
       preguntas: [
         'El docente cumplió con el horario de clase establecido (inicio y finalización).',
@@ -28,7 +29,7 @@ const INSTRUMENTO = {
     },
     {
       nombre: 'Didáctica',
-      icono: '📚',
+      icono: 'libro',
       descripcion: 'Cómo explica, qué herramientas usa y cómo resuelve dudas.',
       preguntas: [
         'El docente utilizó tecnologías de la información adecuadas en clase (celular, aula virtual, sitios web, hojas de cálculo y similares).',
@@ -42,7 +43,7 @@ const INSTRUMENTO = {
     },
     {
       nombre: 'Evaluación',
-      icono: '📝',
+      icono: 'examen',
       descripcion: 'Exámenes justos y retroalimentación.',
       preguntas: [
         'El nivel de las evaluaciones se ajusta de forma coherente al desarrollo de las clases.',
@@ -52,7 +53,7 @@ const INSTRUMENTO = {
     },
     {
       nombre: 'Promoción del Aprendizaje',
-      icono: '💡',
+      icono: 'foco',
       descripcion: 'Participación, respeto e interés por la materia.',
       preguntas: [
         'El docente propició la participación de los estudiantes en clase (lluvia de ideas, preguntas, planteamiento de casos).',

@@ -85,6 +85,18 @@
       </div>
     </div>
 
+    <!-- TARJETA EVALUACIÓN DOCENTE (contrasta con la Gaceta: clara vs. oscura) -->
+    <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()">
+      <span class="tarjeta-evalua-icono">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+      </span>
+      <span class="tarjeta-evalua-texto">
+        <strong>Evalúa a tu profesor</strong>
+        <small>Anónimo · toma pocos minutos</small>
+      </span>
+      <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
+    </a>
+
     <!-- TARJETA GACETA -->
     <a href="https://gaceta.ilbcontrol.mx/index.html" target="_blank" rel="noopener" class="tarjeta-gaceta">
       <span class="tarjeta-gaceta-icono">
@@ -631,6 +643,18 @@ function nuevaConsulta() {
   carreraNombreCache = null;
   horarioUrlCache = null;
   avisoMaterias = null;
+}
+
+// Si el alumno ya consultó, la encuesta abre con su matrícula y correo ya escritos
+// (sessionStorage solo vive en esta pestaña; la encuesta lo borra al leerlo)
+function prepararEvaluacion() {
+  if (alumnoActual && alumnoActual.matricula && alumnoActual.email) {
+    try {
+      sessionStorage.setItem('evalDocente_prefill', JSON.stringify({
+        matricula: alumnoActual.matricula, email: alumnoActual.email
+      }));
+    } catch (e) {}
+  }
 }
 
 // Auto-consulta cuando el coordinador abre esta página con ?m=matricula&e=email

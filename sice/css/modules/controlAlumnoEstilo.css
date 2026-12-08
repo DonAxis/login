@@ -369,6 +369,127 @@ input:focus {
   }
 }
 
+/* ===== Tarjeta Evaluación Docente ===== */
+/* Mismo tamaño que la Gaceta pero clara (crema/dorado) para que se distingan */
+.tarjeta-evalua {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 26px 0 0;
+  padding: 18px 22px;
+  border-radius: 18px;
+  text-decoration: none;
+  color: #6A2135;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  isolation: isolate;
+}
+
+.tarjeta-evalua::before {
+  content: '';
+  position: absolute;
+  inset: -8px 10px 8px -6px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #F2C94C 0%, #D9A93A 100%);
+  opacity: 0.6;
+  z-index: -1;
+}
+
+.tarjeta-evalua::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  border: 1px solid rgba(217, 169, 58, 0.55);
+  background: linear-gradient(135deg, #FFFDF8 0%, #FBEFD9 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.tarjeta-evalua:hover,
+.tarjeta-evalua:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+}
+
+.tarjeta-evalua:focus-visible {
+  outline: 3px solid #F2C94C;
+  outline-offset: 3px;
+}
+
+.tarjeta-evalua-icono {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 78px;
+  height: 78px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #6A2135 0%, #8A3A66 100%);
+  color: #FCEBD9;
+}
+
+.tarjeta-evalua-texto {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tarjeta-evalua-texto strong {
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #6A2135;
+}
+
+.tarjeta-evalua-texto small {
+  font-size: 0.95rem;
+  color: #7A5A4A;
+}
+
+.tarjeta-evalua-flecha {
+  font-size: 2.4rem;
+  line-height: 1;
+  color: #C08A2E;
+  transition: transform 0.2s ease;
+}
+
+.tarjeta-evalua:hover .tarjeta-evalua-flecha {
+  transform: translateX(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tarjeta-evalua,
+  .tarjeta-evalua-flecha {
+    transition: none;
+  }
+  .tarjeta-evalua:hover,
+  .tarjeta-evalua:hover .tarjeta-evalua-flecha {
+    transform: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .tarjeta-evalua {
+    gap: 14px;
+    padding: 14px 16px;
+  }
+  .tarjeta-evalua-icono {
+    width: 64px;
+    height: 64px;
+  }
+  .tarjeta-evalua-icono svg {
+    width: 34px;
+    height: 34px;
+  }
+  .tarjeta-evalua-texto strong {
+    font-size: 1.3rem;
+  }
+}
+
 /* Estilos para móvil */
 @media (max-width: 768px) {
   body {

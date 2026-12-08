@@ -31,6 +31,27 @@ let pasos = [];
 const $ = id => document.getElementById(id);
 const app = $('app');
 
+// ── Iconos de línea (dibujados aquí: sin imágenes extra que descargar) ──
+const ICONOS = {
+  birrete: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/><path d="M22 10v6"/>',
+  libro: '<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>',
+  pregunta: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  reloj: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  lista: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 8 1.5 1.5L12 7"/><path d="M14 8h3"/><path d="m8 14 1.5 1.5L12 13"/><path d="M14 14h3"/>',
+  celular: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="m9.5 11 2 2 3.5-3.5"/><path d="M11 18h2"/>',
+  personas: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  examen: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+  foco: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5A6 6 0 1 0 6 8c0 1.3.4 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  escudo: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>',
+  alerta: '<circle cx="12" cy="12" r="10"/><path d="M12 7v6"/><path d="M12 17h.01"/>',
+  premio: '<circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/>',
+  chevron: '<path d="m9 18 6-6-6-6"/>'
+};
+function ico(nombre, clase = '') {
+  return `<svg class="ico ${clase}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[nombre] || ''}</svg>`;
+}
+
 // ── Utilidades ──
 function esc(t) {
   return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -205,15 +226,23 @@ function pintar() {
 
 function pantallaLogin(mensajeError = '') {
   modoCuestionario(false);
+  // Viene del banner de index.html con la boleta ya consultada
+  if (!estado.matricula) {
+    try {
+      const pre = JSON.parse(sessionStorage.getItem('evalDocente_prefill') || 'null');
+      sessionStorage.removeItem('evalDocente_prefill');
+      if (pre) { estado.matricula = String(pre.matricula || ''); estado.email = String(pre.email || ''); }
+    } catch (e) {}
+  }
   app.innerHTML = `
     <section class="portada">
-      <div class="portada-icono">📋</div>
+      <img class="portada-logo" src="../sice/assets/ilb.png" alt="Instituto Leonardo Bravo" width="390" height="179">
       <h1>Evaluación Docente</h1>
       <p>Tu opinión ayuda a mejorar las clases del próximo ciclo.</p>
     </section>
 
     <div class="anonimo">
-      <span class="anonimo-icono">🔒</span>
+      ${ico('escudo', 'anonimo-ico')}
       <div><strong>Es anónima.</strong> Pedimos tu matrícula solo para mostrarte tus profesores
       y evitar que alguien evalúe dos veces. Tus respuestas se guardan <strong>sin tu nombre
       ni tu matrícula</strong>: nadie puede saber qué contestaste.</div>
@@ -272,7 +301,7 @@ async function entrar(ev) {
     const recuperado = recuperarBorrador();
     history.replaceState({ paso: -1 }, '');
     irA(estado.paso);
-    if (recuperado) avisar('Recuperamos tu avance 👍');
+    if (recuperado) avisar('Recuperamos tu avance');
     return;
   }
 
@@ -295,39 +324,48 @@ function pantallaIntro() {
   const n = estado.pares.length;
   const lista = estado.pares.map(p =>
     `<li><strong>${esc(p.profesor)}</strong><small>${esc(p.materia)}</small></li>`).join('');
+  const muestra = [1, 2, 3, 4, 5].map(v => `<span class="op op-muestra" data-v="${v}">${v}</span>`).join('');
   app.innerHTML = `
-    <div class="tarjeta">
-      <h2>${estado.nombre ? '¡Hola, ' + esc(estado.nombre) + '!' : '¡Hola!'}</h2>
-      <p>Vas a evaluar a tus profesores del ciclo <strong>${esc(estado.ciclo)}</strong>.
-      En cada pantalla verás <strong>una pregunta</strong> y a todos tus profesores debajo:
-      solo toca un número para cada uno.</p>
+    <div class="tarjeta saludo">
+      <div class="saludo-cab">
+        <span class="circulo-ico">${ico('birrete')}</span>
+        <h2>${estado.nombre ? '¡Hola, ' + esc(estado.nombre) + '!' : '¡Hola!'}</h2>
+      </div>
+      <p>Vas a evaluar a tus profesores del ciclo <strong>${esc(estado.ciclo)}</strong>.</p>
+      <p class="suave">Cada pantalla es <strong>una pregunta</strong> con todos tus profesores debajo. Solo toca un número para cada uno.</p>
       <div class="datos-rapidos">
-        <div><strong>${n}</strong><span>${n === 1 ? 'materia' : 'materias'}</span></div>
-        <div><strong>${N}</strong><span>preguntas</span></div>
-        <div><strong>≈${minutosRestantes()}</strong><span>minutos</span></div>
+        <div class="dato dato-a">${ico('libro')}<strong>${n}</strong><span>${n === 1 ? 'materia' : 'materias'}</span></div>
+        <div class="dato dato-b">${ico('pregunta')}<strong>${N}</strong><span>preguntas</span></div>
+        <div class="dato dato-c">${ico('reloj')}<strong>≈${minutosRestantes()}</strong><span>minutos</span></div>
       </div>
     </div>
 
     <div class="tarjeta">
-      <h2>Cómo contestar</h2>
-      <p><strong style="color:var(--e1)">1</strong> = Totalmente en desacuerdo ·
-         <strong style="color:var(--e5)">5</strong> = Totalmente de acuerdo.</p>
-      <p><strong>N/A</strong> = No aplica (por ejemplo, si esa situación nunca ocurrió).</p>
-      <p>Tu avance se guarda solo en este celular. Si sales, vuelve a esta página con tus datos
-      y continúa donde te quedaste (durante ${DIAS_BORRADOR} días).</p>
+      <h2 class="titulo-ico">${ico('lista')} Cómo contestar</h2>
+      <div class="escala escala-muestra">${muestra}<span class="op op-na op-muestra" data-v="0">N/A</span></div>
+      <ul class="claves">
+        <li><b class="c1">1</b> = Totalmente en desacuerdo</li>
+        <li><b class="c5">5</b> = Totalmente de acuerdo</li>
+        <li><b>N/A</b> = No aplica <span class="suave">(si esa situación nunca ocurrió)</span></li>
+      </ul>
+      <div class="nota-guardado">
+        ${ico('celular')}
+        <div><strong>Tu avance se guarda en este celular.</strong>
+        Si sales, vuelve con tus datos y continúa donde te quedaste (${DIAS_BORRADOR} días).</div>
+      </div>
     </div>
 
-    <div class="tarjeta">
-      <h2>Tus profesores</h2>
+    <details class="tarjeta plegable">
+      <summary><span class="titulo-ico">${ico('personas')} Tus profesores <span class="cuenta">${n}</span></span>${ico('chevron', 'flecha')}</summary>
       <ul class="lista-prof">${lista}</ul>
-    </div>
+    </details>
   `;
   configurarPie({ atras: false, texto: contestadas() ? 'Continuar ›' : 'Comenzar ›', listo: true });
 }
 
 function medallasHTML(actual) {
   return `<div class="medallas">${INSTRUMENTO.dimensiones.map((d, di) =>
-    `<span class="medalla ${di < actual ? 'ganada' : (di === actual ? 'actual' : '')}" title="${esc(d.nombre)}">${d.icono}</span>`
+    `<span class="medalla ${di < actual ? 'ganada' : (di === actual ? 'actual' : '')}" title="${esc(d.nombre)}">${ico(d.icono)}</span>`
   ).join('')}</div>`;
 }
 
@@ -337,13 +375,13 @@ function pantallaNivel(di) {
   const anterior = di > 0 ? INSTRUMENTO.dimensiones[di - 1].nombre : '';
   app.innerHTML = `
     <div class="nivel">
-      ${di > 0 ? `<p class="nivel-felicita">¡Nivel “${esc(anterior)}” completado! ${di === total - 1 ? 'Ya casi terminas.' : ''}</p>` : ''}
+      ${di > 0 ? `<p class="nivel-felicita">${ico('ok')} Nivel “${esc(anterior)}” completado${di === total - 1 ? '. ¡Ya casi terminas!' : ''}</p>` : ''}
       ${medallasHTML(di)}
-      <div class="nivel-icono">${d.icono}</div>
+      <div class="nivel-icono">${ico(d.icono)}</div>
       <div class="nivel-etiqueta">Nivel ${di + 1} de ${total}</div>
       <h2>${esc(d.nombre)}</h2>
       <p>${esc(d.descripcion)}</p>
-      <p style="color:var(--suave);margin-top:8px">${d.preguntas.length} preguntas</p>
+      <p class="suave" style="margin-top:8px">${d.preguntas.length} preguntas</p>
     </div>
   `;
   configurarPie({ texto: di === 0 ? 'Empezar ›' : 'Siguiente nivel ›', listo: true });
@@ -368,7 +406,7 @@ function pantallaPregunta(i) {
   }).join('');
 
   app.innerHTML = `
-    <p class="pregunta-num">${INSTRUMENTO.dimensiones[q.di].icono} Pregunta ${i + 1}</p>
+    <p class="pregunta-num">${ico(INSTRUMENTO.dimensiones[q.di].icono)} Pregunta ${i + 1}</p>
     <p class="pregunta-texto">${esc(q.texto)}</p>
     <div class="leyenda"><span>1 = Totalmente en desacuerdo</span><span>5 = Totalmente de acuerdo</span></div>
     <div id="pares">${tarjetas}</div>
@@ -429,8 +467,8 @@ function pantallaComentarios() {
       <h2>¿Algo más que quieras decir?</h2>
       <p>Puedes dejar un comentario a cada profesor. Es <strong>opcional</strong>.</p>
     </div>
-    <div class="nota-privacidad">⚠️ Para cuidar tu anonimato, no escribas tu nombre, matrícula
-      ni detalles que permitan saber quién eres.</div>
+    <div class="nota-privacidad">${ico('alerta')}<div>Para cuidar tu anonimato, no escribas tu nombre, matrícula
+      ni detalles que permitan saber quién eres.</div></div>
     <div class="tarjeta">${campos}</div>
   `;
 
@@ -454,7 +492,7 @@ function pantallaEnviar() {
   const conComentario = estado.pares.filter(p => (estado.coment[p.clave] || '').trim()).length;
   app.innerHTML = `
     <div class="nivel">
-      <div class="nivel-icono">${pendiente === -1 ? '🏁' : '⏳'}</div>
+      <div class="nivel-icono ${pendiente === -1 ? 'icono-ok' : 'icono-alerta'}">${ico(pendiente === -1 ? 'ok' : 'alerta')}</div>
       <h2>${pendiente === -1 ? '¡Todo listo!' : 'Te faltan respuestas'}</h2>
     </div>
     <div class="tarjeta">
@@ -524,16 +562,16 @@ function pantallaFinal({ yaEvaluo, ciclo }) {
   modoCuestionario(false);
   app.innerHTML = yaEvaluo ? `
     <div class="final">
-      <div class="final-icono">✅</div>
+      <div class="final-icono">${ico('ok')}</div>
       <h1>Ya evaluaste este ciclo</h1>
       <p>Tu evaluación${ciclo ? ' del ciclo ' + esc(ciclo) : ''} ya fue recibida. ¡Gracias!</p>
     </div>` : `
     <div class="final">
-      <div class="final-icono">🎉</div>
+      <div class="final-icono">${ico('premio')}</div>
       <h1>¡Gracias${estado.nombre ? ', ' + esc(estado.nombre) : ''}!</h1>
       <p>Tu evaluación fue enviada de forma anónima.</p>
       ${medallasHTML(INSTRUMENTO.dimensiones.length)}
-      <div class="insignia">🏅 Evaluador ILB${ciclo ? ' · ' + esc(ciclo) : ''}</div>
+      <div class="insignia">${ico('premio')} Evaluador ILB${ciclo ? ' · ' + esc(ciclo) : ''}</div>
       <p style="color:var(--suave)">Tus respuestas ayudarán a mejorar las clases. Ya puedes cerrar esta página.</p>
       ${MODO_DEMO ? '<p style="color:var(--suave);margin-top:10px">(Modo de prueba: no se envió nada.)</p>' : ''}
     </div>`;
