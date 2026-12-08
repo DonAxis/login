@@ -161,6 +161,7 @@ function minutosRestantes() {
 // ── Navegación (el botón "atrás" del celular también funciona) ──
 function irA(n, { historial = true } = {}) {
   estado.paso = Math.max(0, Math.min(n, pasos.length - 1));
+  if (pasos[estado.paso].tipo !== 'enviar') cancelarEnvioPendiente(); // regresó a revisar: no enviar solo
   if (historial) history.pushState({ paso: estado.paso }, '');
   guardarBorrador();
   pintar();
@@ -173,6 +174,20 @@ window.addEventListener('popstate', e => {
   if (st && Number.isInteger(st.paso) && st.paso >= 0) irA(st.paso, { historial: false });
   else pantallaLogin(); // regresó antes del cuestionario; el avance queda guardado
 });
+
+// ── Alturas reales de la barra y de la pregunta fija (cambian según el celular) ──
+function medirAlturas() {
+  const raiz = document.documentElement.style;
+  const barra = $('barra');
+  if (!barra.hidden) raiz.setProperty('--alto-barra', barra.offsetHeight + 'px');
+  const fija = $('preguntaFija');
+  raiz.setProperty('--alto-pregunta', fija ? fija.offsetHeight + 'px' : '0px');
+}
+window.addEventListener('resize', medirAlturas);
+window.addEventListener('scroll', () => {
+  const fija = $('preguntaFija');
+  if (fija) fija.classList.toggle('pegada', window.scrollY > 4);
+}, { passive: true });
 
 // ── Barra superior / pie ──
 function modoCuestionario(activo) {
@@ -222,6 +237,7 @@ function pintar() {
   else if (p.tipo === 'comentarios') pantallaComentarios();
   else if (p.tipo === 'enviar') pantallaEnviar();
   actualizarBarra();
+  medirAlturas();
 }
 
 function pantallaLogin(mensajeError = '') {
@@ -406,11 +422,14 @@ function pantallaPregunta(i) {
   }).join('');
 
   app.innerHTML = `
-    <p class="pregunta-num">${ico(INSTRUMENTO.dimensiones[q.di].icono)} Pregunta ${i + 1}</p>
-    <p class="pregunta-texto">${esc(q.texto)}</p>
-    <div class="leyenda"><span>1 = Totalmente en desacuerdo</span><span>5 = Totalmente de acuerdo</span></div>
+    <div class="pregunta-fija" id="preguntaFija">
+      <p class="pregunta-num">${ico(INSTRUMENTO.dimensiones[q.di].icono)} Pregunta ${i + 1}</p>
+      <p class="pregunta-texto">${esc(q.texto)}</p>
+      <div class="leyenda"><span>1 = Totalmente en desacuerdo</span><span>5 = Totalmente de acuerdo</span></div>
+    </div>
     <div id="pares">${tarjetas}</div>
   `;
+  medirAlturas();
 
   $('pares').addEventListener('click', e => {
     const b = e.target.closest('.op');
@@ -515,12 +534,40 @@ function pantallaEnviar() {
   $('btnSiguiente').disabled = pendiente !== -1;
 }
 
-async function enviar() {
-  if (primeraPreguntaIncompleta() !== -1) return;
+// ── Envío (con reenvío automático si no hay internet) ──
+// Si al tocar "Enviar" no hay señal, la página espera y envía sola cuando vuelve
+// (evento "online" + reintento cada 20 s, porque algunos celulares no avisan bien).
+// Si el alumno regresa con "Atrás" a cambiar algo, el envío pendiente se cancela.
+let _enviando = false;
+let _envioPendiente = false;
+let _reintentoTimer = null;
+
+function cancelarEnvioPendiente() {
+  _envioPendiente = false;
+  clearInterval(_reintentoTimer);
+  _reintentoTimer = null;
+}
+
+function esperarSeñal() {
+  _envioPendiente = true;
+  if (!_reintentoTimer) {
+    _reintentoTimer = setInterval(() => {
+      if (navigator.onLine !== false) enviar({ automatico: true });
+    }, 20000);
+  }
+}
+
+window.addEventListener('online', () => {
+  if (_envioPendiente) enviar({ automatico: true });
+});
+
+async function enviar({ automatico = false } = {}) {
+  if (_enviando || primeraPreguntaIncompleta() !== -1) return;
+  _enviando = true;
   const btn = $('btnSiguiente');
+  const err = $('errEnviar');
   btn.disabled = true;
-  btn.textContent = 'Enviando...';
-  $('errEnviar').textContent = '';
+  btn.textContent = automatico ? 'Reintentando...' : 'Enviando...';
 
   const cuerpo = {
     accion: 'enviar',
@@ -535,25 +582,46 @@ async function enviar() {
   };
 
   let r;
-  try {
-    r = MODO_DEMO ? { estado: 'ok', ciclo: estado.ciclo } : await llamarVentanilla(cuerpo);
-  } catch (e) {
-    r = { estado: 'sin_conexion' };
+  if (navigator.onLine === false) {
+    r = { estado: 'sin_conexion' }; // ni lo intenta (también aplica en ?demo=1, para probar con modo avión)
+  } else {
+    try {
+      r = MODO_DEMO ? { estado: 'ok', ciclo: estado.ciclo } : await llamarVentanilla(cuerpo);
+    } catch (e) {
+      r = { estado: 'sin_conexion' };
+    }
   }
+  _enviando = false;
 
   if (r.estado === 'ok' || r.estado === 'ya_evaluo') {
+    cancelarEnvioPendiente();
     try { localStorage.removeItem(claveBorrador()); } catch (e) {}
     pasos = [];
     history.replaceState(null, '');
+    if (automatico) avisar('¡Volvió la señal! Evaluación enviada');
     return pantallaFinal({ yaEvaluo: r.estado === 'ya_evaluo', ciclo: r.ciclo || estado.ciclo });
   }
 
+  if (r.estado === 'sin_conexion') {
+    esperarSeñal();
+    if (err) {
+      err.className = 'error-txt espera';
+      err.textContent = 'Sin internet. Tus respuestas están guardadas y se enviarán solas en cuanto vuelva la señal. Deja esta página abierta.';
+    }
+    btn.disabled = false;
+    btn.textContent = 'Reintentar ahora';
+    return;
+  }
+
+  cancelarEnvioPendiente();
   const mensajes = {
-    sin_conexion: 'No se pudo enviar. Revisa tu internet y vuelve a tocar “Enviar”. Tus respuestas siguen guardadas.',
     datos_invalidos: 'Tus materias cambiaron desde que empezaste. Vuelve a entrar con tus datos para actualizar la lista.',
     cerrada: 'La evaluación ya se cerró.'
   };
-  $('errEnviar').textContent = mensajes[r.estado] || 'Ocurrió un error al enviar. Tus respuestas siguen guardadas; intenta en unos minutos.';
+  if (err) {
+    err.className = 'error-txt';
+    err.textContent = mensajes[r.estado] || 'Ocurrió un error al enviar. Tus respuestas siguen guardadas; intenta en unos minutos.';
+  }
   btn.disabled = false;
   btn.textContent = 'Reintentar envío';
 }

@@ -13,7 +13,7 @@
   --e2: #ee8a3a;
   --e3: #c9a400;
   --e4: #7cb342;
-  --e5: #2e8b57;   /* 5 Totalmente de acuerdo */
+  --e5: #00B84A;   /* 5 Totalmente de acuerdo (verde intenso) */
   --alto-barra: 86px;
   --alto-pie: 72px;
 }
@@ -127,20 +127,31 @@ body.en-cuestionario {
 
 /* ── Pregunta ── */
 .pregunta-num { color: var(--vino); font-size: .85rem; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
-.pregunta-texto { font-size: 1.12rem; font-weight: 600; line-height: 1.4; margin-bottom: 12px; }
+.pregunta-texto { font-size: 1.12rem; font-weight: 600; line-height: 1.4; margin-bottom: 8px; }
+
+/* La pregunta queda fija bajo la barra superior mientras se baja por los profesores */
+.pregunta-fija {
+  position: sticky; top: var(--alto-barra); z-index: 10;
+  background: var(--fondo);
+  margin: -16px -16px 10px; padding: 14px 16px 6px;
+  border-bottom: 1px solid transparent;
+  transition: border-color .2s, box-shadow .2s;
+}
+.pregunta-fija.pegada { border-bottom-color: var(--borde); box-shadow: 0 6px 12px -8px rgba(0,0,0,.15); }
+.pregunta-fija .leyenda { margin-bottom: 4px; }
 
 .leyenda {
   display: flex; justify-content: space-between; gap: 8px;
   font-size: .75rem; color: var(--suave); margin: 0 2px 10px;
 }
 .leyenda span:first-child { color: var(--e1); }
-.leyenda span:last-child { color: var(--e5); text-align: right; }
+.leyenda span:last-child { color: #00963c; text-align: right; }
 
 .par {
   background: #fff; border: 2px solid transparent; border-radius: 16px;
   padding: 12px; margin-bottom: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.05);
   transition: border-color .2s, background .2s;
-  scroll-margin-top: calc(var(--alto-barra) + 12px);
+  scroll-margin-top: calc(var(--alto-barra) + var(--alto-pregunta, 0px) + 12px);
   scroll-margin-bottom: calc(var(--alto-pie) + 12px);
 }
 .par.contestado { border-color: #d9ecdf; background: #fbfefc; }
@@ -166,7 +177,7 @@ body.en-cuestionario {
 .op[data-v="2"] { background: #fdf1e6; border-color: #f7d4b4; color: #c76a1f; }
 .op[data-v="3"] { background: #f4f4f4; border-color: #dedede; color: #777; }
 .op[data-v="4"] { background: #eef6e6; border-color: #cfe3bc; color: #5a8f2b; }
-.op[data-v="5"] { background: #e6f3ec; border-color: #bfdfcb; color: var(--e5); }
+.op[data-v="5"] { background: #dcfbe6; border-color: #7fe0a3; color: #00963c; }
 .op[data-v="0"] { background: #fff; border-color: var(--borde); color: var(--suave); }
 .op[data-v="1"].sel { background: var(--e1); border-color: var(--e1); color: #fff; }
 .op[data-v="2"].sel { background: var(--e2); border-color: var(--e2); color: #fff; }
@@ -230,7 +241,7 @@ body.en-cuestionario {
 .claves li { padding: 3px 0; }
 .claves b { display: inline-block; min-width: 1.6em; }
 .claves .c1 { color: var(--e1); }
-.claves .c5 { color: var(--e5); }
+.claves .c5 { color: #00963c; }
 .nota-guardado {
   display: flex; gap: 12px; align-items: flex-start; margin-top: 14px;
   background: var(--rosa); border-left: 4px solid var(--vino); border-radius: 12px;
@@ -277,6 +288,7 @@ body.en-cuestionario {
 @keyframes girar { to { transform: rotate(360deg); } }
 
 .error-txt { color: #b3261e; font-size: .92rem; margin-top: 10px; min-height: 1.2em; }
+.error-txt.espera { color: #8a6100; background: #fff8e1; border-radius: 10px; padding: 10px 12px; }
 
 /* ── Aviso flotante ── */
 .aviso {

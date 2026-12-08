@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com">
   <link rel="preconnect" href="https://consultar-boleta-1094486519116.northamerica-south1.run.app">
-  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css">
+  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css?v=2">
 </head>
 <body>
 
@@ -85,18 +85,6 @@
       </div>
     </div>
 
-    <!-- TARJETA EVALUACIÓN DOCENTE (contrasta con la Gaceta: clara vs. oscura) -->
-    <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()">
-      <span class="tarjeta-evalua-icono">
-        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
-      </span>
-      <span class="tarjeta-evalua-texto">
-        <strong>Evalúa a tu profesor</strong>
-        <small>Anónimo · toma pocos minutos</small>
-      </span>
-      <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
-    </a>
-
     <!-- TARJETA GACETA -->
     <a href="https://gaceta.ilbcontrol.mx/index.html" target="_blank" rel="noopener" class="tarjeta-gaceta">
       <span class="tarjeta-gaceta-icono">
@@ -107,6 +95,18 @@
         <small>Noticias Escolares</small>
       </span>
       <span class="tarjeta-gaceta-flecha" aria-hidden="true">›</span>
+    </a>
+
+    <!-- TARJETA EVALUACIÓN DOCENTE (debajo de la Gaceta; verde que contrasta con su morado) -->
+    <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()">
+      <span class="tarjeta-evalua-icono">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+      </span>
+      <span class="tarjeta-evalua-texto">
+        <strong>Evalúa a tu profesor</strong>
+        <small>Anónimo · toma pocos minutos</small>
+      </span>
+      <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
     </a>
   </div>
 
