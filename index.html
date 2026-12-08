@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com">
   <link rel="preconnect" href="https://consultar-boleta-1094486519116.northamerica-south1.run.app">
-  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css?v=5">
+  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css?v=6">
 </head>
 <body>
 
@@ -97,17 +97,20 @@
       <span class="tarjeta-gaceta-flecha" aria-hidden="true">›</span>
     </a>
 
-    <!-- TARJETA EVALUACIÓN DOCENTE (debajo de la Gaceta; verde que contrasta con su morado) -->
-    <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()">
+    <!-- TARJETA EVALUACIÓN DOCENTE (debajo de la Gaceta; verde que contrasta con su morado)
+         DESACTIVADA ("Próximamente") hasta publicar la ventanilla evaluacion-docente.
+         Para activarla, cambiar el <div> por:
+           <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()"> ... </a>
+         con título "Evaluación Docente", texto "Anónimo · toma pocos minutos" y la flecha ›. -->
+    <div class="tarjeta-evalua proximamente" aria-disabled="true">
       <span class="tarjeta-evalua-icono">
         <img src="sice/assets/index/icono-evalua.webp" alt="" width="78" height="78">
       </span>
       <span class="tarjeta-evalua-texto">
-        <strong>Evaluación Docente</strong>
-        <small>Anónimo · toma pocos minutos</small>
+        <strong>Próximamente</strong>
+        <small>Evaluación Docente</small>
       </span>
-      <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
-    </a>
+    </div>
   </div>
 
   <!-- Firebase SDK -->

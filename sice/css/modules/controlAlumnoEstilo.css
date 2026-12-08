@@ -475,6 +475,15 @@ input:focus {
   transform: translateX(4px);
 }
 
+/* Desactivada ("Próximamente"): no se mueve ni parece tocable */
+.tarjeta-evalua.proximamente {
+  cursor: default;
+}
+.tarjeta-evalua.proximamente:hover {
+  transform: none;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tarjeta-evalua,
   .tarjeta-evalua-flecha {
