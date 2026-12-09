@@ -8,17 +8,46 @@
 // Anonimato: un profesor con menos de EVD_MIN_ALUMNOS alumnos que lo evaluaron
 // aparece sin resultados; igual una materia/grupo con pocas respuestas.
 //
-// Lecturas: 1 por evaluación de la carrera, solo al abrir la sección
-// (después queda en memoria; botón "Actualizar" vuelve a leer).
+// Lecturas: la lista carga SOLO el ciclo elegido (carreraId + ciclo), así el costo
+// no crece con los años. El detalle de un profesor lee todas SUS evaluaciones
+// (para "General" y "Esta carrera"), una vez por sesión. "Actualizar" vuelve a leer.
 // Requiere la regla de Firestore para evaluacionesDocentes (ver uml/reglasFirebase.txt).
 // =============================================================================
 
 const EVD_MIN_ALUMNOS = 5;
 
-let _evdCache = { carreraId: null, docs: [], otrasVersiones: 0 };
+let _evdCache = { carreraId: null, ciclo: null, docs: [], otrasVersiones: 0 };
 let _evdCiclo = null;
 
-async function cargarEvaluacionDocente(forzar = false) {
+// Ciclos recientes de la carrera (YYYY-N hacia atrás según periodosAnio), para el selector.
+function evdCiclosRecientes(cantidad = 12) {
+  const actual = (typeof periodoActualCarrera !== 'undefined') ? String(periodoActualCarrera || '') : '';
+  const m = actual.match(/^(\d{4})-(\d+)$/);
+  if (!m) return actual ? [actual] : [];
+  const porAnio = (typeof carreraActualData !== 'undefined' && carreraActualData && carreraActualData.periodosAnio) || 2;
+  let anio = +m[1], num = +m[2];
+  const lista = [];
+  for (let i = 0; i < cantidad; i++) {
+    lista.push(`${anio}-${num}`);
+    if (--num < 1) { anio--; num = porAnio; }
+  }
+  return lista;
+}
+
+async function evdLeerCiclo(carreraId, ciclo) {
+  const snap = await db.collection('evaluacionesDocentes')
+    .where('carreraId', '==', carreraId)
+    .where('ciclo', '==', ciclo)
+    .get();
+  const total = evdNumPreguntas();
+  const todos = snap.docs.map(d => d.data())
+    .filter(d => Array.isArray(d.respuestas) && d.respuestas.length === total);
+  const docs = todos.filter(d => d.version === INSTRUMENTO.version);
+  return { carreraId, ciclo, docs, otrasVersiones: todos.length - docs.length };
+}
+
+// ciclo: el que eligió el coordinador en el selector (opcional).
+async function cargarEvaluacionDocente(forzar = false, ciclo = null) {
   const cont = document.getElementById('evdContenido');
   if (!cont) return;
   evdEstilos();
@@ -32,20 +61,31 @@ async function cargarEvaluacionDocente(forzar = false) {
     cont.innerHTML = '<div class="evd-vacio">No se pudo cargar el cuestionario (preguntas.js).</div>';
     return;
   }
+  if (_evdCache.carreraId !== carreraId) {   // cambió de carrera: empezar de cero
+    _evdCiclo = null;
+    _evdPorProfesorCache.clear();
+  }
+  if (forzar) _evdPorProfesorCache.clear();
 
-  if (forzar || _evdCache.carreraId !== carreraId) {
+  const recientes = evdCiclosRecientes();
+  const elegido = ciclo || _evdCiclo;
+  const objetivo = elegido || recientes[0];
+  if (!objetivo) {
+    cont.innerHTML = '<div class="evd-vacio">Esta carrera no tiene periodo configurado.</div>';
+    return;
+  }
+
+  if (forzar || _evdCache.carreraId !== carreraId || _evdCache.ciclo !== objetivo) {
     cont.innerHTML = '<div class="evd-vacio">Cargando resultados...</div>';
     try {
-      const snap = await db.collection('evaluacionesDocentes')
-        .where('carreraId', '==', carreraId)
-        .get();
-      const total = evdNumPreguntas();
-      const todos = snap.docs.map(d => d.data())
-        .filter(d => Array.isArray(d.respuestas) && d.respuestas.length === total);
-      const docs = todos.filter(d => d.version === INSTRUMENTO.version);
-      _evdCache = { carreraId, docs, otrasVersiones: todos.length - docs.length };
-      _evdCiclo = null;
-      _evdPorProfesorCache.clear();
+      let datos = await evdLeerCiclo(carreraId, objetivo);
+      // Al abrir por primera vez: si el ciclo actual aún no tiene evaluaciones
+      // (p. ej. recién se cambió de periodo), mostrar el anterior.
+      if (!elegido && datos.docs.length === 0 && recientes[1]) {
+        const anterior = await evdLeerCiclo(carreraId, recientes[1]);
+        if (anterior.docs.length) datos = anterior;
+      }
+      _evdCache = datos;
     } catch (e) {
       console.error('Evaluación docente:', e);
       const sinPermiso = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
@@ -55,26 +95,23 @@ async function cargarEvaluacionDocente(forzar = false) {
       return;
     }
   }
+  _evdCiclo = _evdCache.ciclo;
   evdRenderLista();
 }
 
-// ── Lista: resumen de la carrera + profesores ──
+// ── Lista: resumen de la carrera + profesores (del ciclo cargado) ──
 function evdRenderLista() {
   const cont = document.getElementById('evdContenido');
-  const docs = _evdCache.docs;
+  const delCiclo = _evdCache.docs;
+  const ciclos = evdCiclosRecientes();
+  if (_evdCiclo && !ciclos.includes(_evdCiclo)) ciclos.unshift(_evdCiclo);
 
-  if (docs.length === 0) {
-    cont.innerHTML = `${evdBarraHerramientas([])}
-      <div class="evd-vacio">Todavía no hay evaluaciones de esta carrera.</div>`;
+  if (delCiclo.length === 0) {
+    cont.innerHTML = `${evdBarraHerramientas(ciclos)}
+      <div class="evd-vacio">No hay evaluaciones de esta carrera en el ciclo ${evdEsc(_evdCiclo)}.</div>`;
     return;
   }
 
-  const ciclos = [...new Set(docs.map(d => d.ciclo || 'sin-ciclo'))].sort().reverse();
-  if (!_evdCiclo || !ciclos.includes(_evdCiclo)) {
-    const actual = (typeof periodoActualCarrera !== 'undefined') ? periodoActualCarrera : null;
-    _evdCiclo = ciclos.includes(actual) ? actual : ciclos[0];
-  }
-  const delCiclo = docs.filter(d => (d.ciclo || 'sin-ciclo') === _evdCiclo);
   const carrera = evdAgregar(delCiclo);
   const profesores = evdPorProfesor(delCiclo);
   const visibles = profesores.filter(p => p.alumnos >= EVD_MIN_ALUMNOS);
@@ -126,10 +163,10 @@ function evdBarraHerramientas(ciclos) {
   return `
     <div class="evd-herramientas">
       ${ciclos.length ? `<label>Ciclo
-        <select onchange="_evdCiclo=this.value; evdRenderLista()">
+        <select onchange="cargarEvaluacionDocente(false, this.value)">
           ${ciclos.map(c => `<option value="${evdEsc(c)}" ${c === _evdCiclo ? 'selected' : ''}>${evdEsc(c)}</option>`).join('')}
         </select></label>` : ''}
-      <button class="evd-btn evd-btn-sec" onclick="cargarEvaluacionDocente(true)">Actualizar</button>
+      <button class="evd-btn evd-btn-sec" onclick="cargarEvaluacionDocente(true, _evdCiclo)">Actualizar</button>
       ${avisoVersion}
     </div>`;
 }
@@ -143,7 +180,7 @@ const _evdPorProfesorCache = new Map(); // profesorId → todos sus docs (todas 
 
 async function evdVerProfesor(profesorId) {
   const cont = document.getElementById('evdContenido');
-  const delCiclo = _evdCache.docs.filter(d => (d.ciclo || 'sin-ciclo') === _evdCiclo);
+  const delCiclo = _evdCache.docs;
   const p = evdPorProfesor(delCiclo).find(x => x.id === profesorId);
   if (!p || p.alumnos < EVD_MIN_ALUMNOS) { evdRenderLista(); return; }
 
