@@ -66,6 +66,9 @@ async function mostrarSeccion(seccion) {
             case 'actas':
                 inicializarSeccionActas();
                 break;
+            case 'evaluacionDocente':
+                cargarEvaluacionDocente();
+                break;
             case 'herramientas':
                 // No precarga — botones bajo demanda
                 break;

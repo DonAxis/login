@@ -1,0 +1,529 @@
+// =============================================================================
+// Evaluación Docente — panel de resultados del coordinador (solo lectura)
+// =============================================================================
+// Lee evaluacionesDocentes (respuestas SIN datos del alumno) de la carrera actual.
+// Las preguntas y los ejes del radar vienen de /evaluacion/preguntas.js (INSTRUMENTO).
+// Nunca lee evaluacionesHechas (la marca de "ya evaluó").
+//
+// Anonimato: un profesor con menos de EVD_MIN_ALUMNOS alumnos que lo evaluaron
+// aparece sin resultados; igual una materia/grupo con pocas respuestas.
+//
+// Lecturas: 1 por evaluación de la carrera, solo al abrir la sección
+// (después queda en memoria; botón "Actualizar" vuelve a leer).
+// Requiere la regla de Firestore para evaluacionesDocentes (ver uml/reglasFirebase.txt).
+// =============================================================================
+
+const EVD_MIN_ALUMNOS = 5;
+
+let _evdCache = { carreraId: null, docs: [], otrasVersiones: 0 };
+let _evdCiclo = null;
+
+async function cargarEvaluacionDocente(forzar = false) {
+  const cont = document.getElementById('evdContenido');
+  if (!cont) return;
+  evdEstilos();
+
+  const carreraId = (typeof usuarioActual !== 'undefined' && usuarioActual) ? usuarioActual.carreraId : null;
+  if (!carreraId) {
+    cont.innerHTML = '<div class="evd-vacio">Selecciona una carrera.</div>';
+    return;
+  }
+  if (typeof INSTRUMENTO === 'undefined') {
+    cont.innerHTML = '<div class="evd-vacio">No se pudo cargar el cuestionario (preguntas.js).</div>';
+    return;
+  }
+
+  if (forzar || _evdCache.carreraId !== carreraId) {
+    cont.innerHTML = '<div class="evd-vacio">Cargando resultados...</div>';
+    try {
+      const snap = await db.collection('evaluacionesDocentes')
+        .where('carreraId', '==', carreraId)
+        .get();
+      const total = evdNumPreguntas();
+      const todos = snap.docs.map(d => d.data())
+        .filter(d => Array.isArray(d.respuestas) && d.respuestas.length === total);
+      const docs = todos.filter(d => d.version === INSTRUMENTO.version);
+      _evdCache = { carreraId, docs, otrasVersiones: todos.length - docs.length };
+      _evdCiclo = null;
+      _evdPorProfesorCache.clear();
+    } catch (e) {
+      console.error('Evaluación docente:', e);
+      const sinPermiso = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
+      cont.innerHTML = `<div class="evd-vacio evd-error">${sinPermiso
+        ? 'Aún no tienes permiso para ver estos resultados. Falta agregar la regla de <b>evaluacionesDocentes</b> en Firestore.'
+        : 'No se pudieron cargar los resultados. Intenta de nuevo.'}</div>`;
+      return;
+    }
+  }
+  evdRenderLista();
+}
+
+// ── Lista: resumen de la carrera + profesores ──
+function evdRenderLista() {
+  const cont = document.getElementById('evdContenido');
+  const docs = _evdCache.docs;
+
+  if (docs.length === 0) {
+    cont.innerHTML = `${evdBarraHerramientas([])}
+      <div class="evd-vacio">Todavía no hay evaluaciones de esta carrera.</div>`;
+    return;
+  }
+
+  const ciclos = [...new Set(docs.map(d => d.ciclo || 'sin-ciclo'))].sort().reverse();
+  if (!_evdCiclo || !ciclos.includes(_evdCiclo)) {
+    const actual = (typeof periodoActualCarrera !== 'undefined') ? periodoActualCarrera : null;
+    _evdCiclo = ciclos.includes(actual) ? actual : ciclos[0];
+  }
+  const delCiclo = docs.filter(d => (d.ciclo || 'sin-ciclo') === _evdCiclo);
+  const carrera = evdAgregar(delCiclo);
+  const profesores = evdPorProfesor(delCiclo);
+  const visibles = profesores.filter(p => p.alumnos >= EVD_MIN_ALUMNOS);
+
+  cont.innerHTML = `
+    ${evdBarraHerramientas(ciclos)}
+    <div class="evd-resumen">
+      <div class="evd-dato"><b>${delCiclo.length}</b><span>evaluaciones recibidas</span></div>
+      <div class="evd-dato"><b>${profesores.length}</b><span>profesores evaluados</span></div>
+      <div class="evd-dato"><b style="color:${evdColor(carrera.general)}">${evdFmt(carrera.general)}</b><span>promedio de la carrera (1–5)</span></div>
+    </div>
+
+    <div class="evd-caja">
+      <h3>Carrera completa</h3>
+      <div class="evd-radar-fila">
+        ${evdRadar([{ valores: carrera.ejes.map(e => e.valor), color: '#6A2135' }], carrera.ejes.map(e => e.nombre))}
+        <div class="evd-dims">${evdTarjetasDimension(carrera.dims)}</div>
+      </div>
+    </div>
+
+    <div class="evd-caja">
+      <h3>Profesores</h3>
+      <p class="evd-nota">Para cuidar el anonimato, solo se muestran resultados de profesores con
+        al menos ${EVD_MIN_ALUMNOS} alumnos que los evaluaron.</p>
+      <div class="evd-profes">
+        ${profesores.map(p => {
+          const ok = p.alumnos >= EVD_MIN_ALUMNOS;
+          const agg = ok ? evdAgregar(p.docs) : null;
+          return `
+          <div class="evd-profe ${ok ? '' : 'evd-oculto'}">
+            <div class="evd-profe-info">
+              <b>${evdEsc(p.nombre)}</b>
+              <small>${p.materias.size} materia${p.materias.size === 1 ? '' : 's'} · ${p.alumnos} alumno${p.alumnos === 1 ? '' : 's'}</small>
+            </div>
+            ${ok
+              ? `<span class="evd-pill" style="background:${evdColor(agg.general)}">${evdFmt(agg.general)}</span>
+                 <button class="evd-btn" onclick="evdVerProfesor('${evdEsc(p.id)}')">Ver resultados</button>`
+              : `<span class="evd-pocas">Pocas respuestas</span>`}
+          </div>`;
+        }).join('')}
+      </div>
+      ${visibles.length === 0 ? '<p class="evd-nota">Aún ningún profesor llega al mínimo de respuestas.</p>' : ''}
+    </div>`;
+}
+
+function evdBarraHerramientas(ciclos) {
+  const avisoVersion = _evdCache.otrasVersiones
+    ? `<span class="evd-nota">(${_evdCache.otrasVersiones} respuestas de otra versión del cuestionario no se incluyen)</span>` : '';
+  return `
+    <div class="evd-herramientas">
+      ${ciclos.length ? `<label>Ciclo
+        <select onchange="_evdCiclo=this.value; evdRenderLista()">
+          ${ciclos.map(c => `<option value="${evdEsc(c)}" ${c === _evdCiclo ? 'selected' : ''}>${evdEsc(c)}</option>`).join('')}
+        </select></label>` : ''}
+      <button class="evd-btn evd-btn-sec" onclick="cargarEvaluacionDocente(true)">Actualizar</button>
+      ${avisoVersion}
+    </div>`;
+}
+
+// ── Detalle de un profesor ("Evaluaciones") ──
+// General          = este profesor, TODAS las carreras y todos los ciclos
+// Esta carrera     = este profesor, solo la carrera del coordinador, todos los ciclos
+// Periodo actual   = este profesor, esta carrera, ciclo elegido (comparado con la carrera)
+// Materias         = periodo actual, cada materia: sus 4 dimensiones vs promedio de la carrera
+const _evdPorProfesorCache = new Map(); // profesorId → todos sus docs (todas las carreras)
+
+async function evdVerProfesor(profesorId) {
+  const cont = document.getElementById('evdContenido');
+  const delCiclo = _evdCache.docs.filter(d => (d.ciclo || 'sin-ciclo') === _evdCiclo);
+  const p = evdPorProfesor(delCiclo).find(x => x.id === profesorId);
+  if (!p || p.alumnos < EVD_MIN_ALUMNOS) { evdRenderLista(); return; }
+
+  // Todas sus evaluaciones (también de otras carreras), una sola vez por sesión
+  if (!_evdPorProfesorCache.has(profesorId)) {
+    cont.innerHTML = '<div class="evd-vacio">Cargando evaluaciones del profesor...</div>';
+    try {
+      const snap = await db.collection('evaluacionesDocentes').where('profesorId', '==', profesorId).get();
+      _evdPorProfesorCache.set(profesorId, snap.docs.map(d => d.data())
+        .filter(d => d.version === INSTRUMENTO.version && Array.isArray(d.respuestas) && d.respuestas.length === evdNumPreguntas()));
+    } catch (e) {
+      console.error('Evaluación docente (profesor):', e);
+      // Sin permiso a otras carreras: se usa solo lo de esta carrera
+      _evdPorProfesorCache.set(profesorId, _evdCache.docs.filter(d => d.profesorId === profesorId));
+    }
+  }
+  const todos = _evdPorProfesorCache.get(profesorId);
+  const deCarrera = todos.filter(d => d.carreraId === _evdCache.carreraId);
+  const actual = p.docs;
+
+  const carreraActual = evdAgregar(delCiclo);
+  const aGeneral = evdAgregar(todos), nGeneral = evdAlumnos(todos);
+  const aCarrera = evdAgregar(deCarrera), nCarrera = evdAlumnos(deCarrera);
+  const aActual = evdAgregar(actual);
+  const etiquetas = aActual.ejes.map(e => e.nombre);
+  const numCarreras = new Set(todos.map(d => d.carreraId)).size;
+  const numCiclos = new Set(todos.map(d => d.ciclo)).size;
+
+  const radarOPocas = (agg, n, series, compacto) => n >= EVD_MIN_ALUMNOS
+    ? evdRadar(series || [{ valores: agg.ejes.map(e => e.valor), color: '#6A2135' }], etiquetas, { compacto })
+    : '<div class="evd-pocas evd-pocas-caja">Pocas respuestas</div>';
+
+  // Materias del periodo actual
+  const porMateria = new Map();
+  actual.forEach(d => {
+    const k = `${d.materiaId}|${d.codigoGrupo || ''}`;
+    if (!porMateria.has(k)) porMateria.set(k, { materia: d.materiaNombre, grupo: d.codigoGrupo, docs: [] });
+    porMateria.get(k).docs.push(d);
+  });
+  const materiasHtml = [...porMateria.values()].map(m => {
+    const ok = m.docs.length >= EVD_MIN_ALUMNOS;
+    const agg = ok ? evdAgregar(m.docs) : null;
+    return `
+      <div class="evd-mat">
+        <div class="evd-mat-cabeza">
+          <b>${evdEsc(m.materia)}</b>
+          <small>${evdEsc(m.grupo || '')} · ${m.docs.length} resp.</small>
+        </div>
+        ${ok ? agg.dims.map((dim, i) => `
+          <div class="evd-mat-fila">
+            <span>${evdEsc(dim.nombre)}</span>
+            <div class="evd-mat-barras">
+              <div class="evd-mb evd-mb-prof" style="width:${dim.valor ? dim.valor / 5 * 100 : 0}%"></div>
+              <div class="evd-mb evd-mb-carr" style="width:${carreraActual.dims[i].valor ? carreraActual.dims[i].valor / 5 * 100 : 0}%"></div>
+            </div>
+            <b style="color:${evdColor(dim.valor)}">${evdFmt(dim.valor)}</b>
+          </div>`).join('')
+        : '<div class="evd-pocas">Pocas respuestas</div>'}
+      </div>`;
+  }).join('');
+
+  // Comentarios del periodo actual, mezclados
+  const comentarios = actual.map(d => (d.comentario || '').trim()).filter(Boolean)
+    .map(c => ({ c, r: Math.random() })).sort((a, b) => a.r - b.r).map(x => x.c);
+
+  // Preguntas (periodo actual)
+  let idx = 0;
+  const preguntasHtml = INSTRUMENTO.dimensiones.map(dim => `
+    <h4 class="evd-dim-titulo">${evdEsc(dim.nombre)}</h4>
+    ${dim.preguntas.map(txt => {
+      const i = idx++;
+      const v = aActual.promPreg[i];
+      const na = aActual.noAplica[i];
+      return `
+      <div class="evd-preg">
+        <div class="evd-preg-txt">${i + 1}. ${evdEsc(txt)}${na ? ` <small>(${na} “no aplica”)</small>` : ''}</div>
+        <div class="evd-barra"><div style="width:${v ? (v / 5 * 100) : 0}%; background:${evdColor(v)}"></div></div>
+        <b style="color:${evdColor(v)}">${evdFmt(v)}</b>
+      </div>`;
+    }).join('')}`).join('');
+
+  const iniciales = p.nombre.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+
+  cont.innerHTML = `
+    <div class="evd-herramientas">
+      <button class="evd-btn evd-btn-sec" onclick="evdRenderLista()">‹ Todos los profesores</button>
+    </div>
+
+    <div class="evd-caja evd-ficha">
+      <div class="evd-ficha-persona">
+        <div class="evd-avatar">${evdEsc(iniciales)}</div>
+        <h3>${evdEsc(p.nombre)}</h3>
+        <span class="evd-pill evd-pill-grande" style="background:${evdColor(aGeneral.general)}">${nGeneral >= EVD_MIN_ALUMNOS ? evdFmt(aGeneral.general) : '—'}</span>
+        <small>Promedio general</small>
+        <small>${nGeneral} alumnos · ${numCarreras} carrera${numCarreras === 1 ? '' : 's'} · ${numCiclos} ciclo${numCiclos === 1 ? '' : 's'}</small>
+      </div>
+
+      <div class="evd-ficha-radares">
+        <div class="evd-radar-bloque">
+          <h4>General</h4>
+          <small>Todas las carreras y materias, todos los ciclos</small>
+          ${radarOPocas(aGeneral, nGeneral)}
+        </div>
+        <div class="evd-radar-pares">
+          <div class="evd-radar-bloque">
+            <h4>Esta carrera</h4>
+            <small>Todos los ciclos · ${nCarrera} alumnos</small>
+            ${radarOPocas(aCarrera, nCarrera, null, true)}
+          </div>
+          <div class="evd-radar-bloque">
+            <h4>Periodo actual</h4>
+            <small>${evdEsc(_evdCiclo)} · ${p.alumnos} alumnos</small>
+            ${radarOPocas(aActual, p.alumnos, [
+              { valores: carreraActual.ejes.map(e => e.valor), color: '#9e9e9e', punteado: true },
+              { valores: aActual.ejes.map(e => e.valor), color: '#6A2135' }
+            ], true)}
+          </div>
+        </div>
+        <div class="evd-leyenda">
+          <span><i style="background:#6A2135"></i>Profesor</span>
+          <span><i class="evd-punteado"></i>Promedio de la carrera (periodo actual)</span>
+        </div>
+      </div>
+
+      <div class="evd-ficha-materias">
+        <h4>Periodo actual · Materias</h4>
+        <div class="evd-leyenda evd-leyenda-izq">
+          <span><i style="background:#6A2135"></i>Profesor</span>
+          <span><i style="background:#cfcfcf"></i>Carrera</span>
+        </div>
+        ${materiasHtml}
+      </div>
+    </div>
+
+    <div class="evd-caja">
+      <h3>Por dimensión · periodo actual</h3>
+      <div class="evd-dims">${evdTarjetasDimension(aActual.dims, carreraActual.dims)}</div>
+    </div>
+
+    <div class="evd-caja">
+      <h3>Pregunta por pregunta · periodo actual</h3>
+      ${preguntasHtml}
+    </div>
+
+    <div class="evd-caja">
+      <h3>Comentarios · periodo actual (${comentarios.length})</h3>
+      ${comentarios.length
+        ? comentarios.map(c => `<blockquote class="evd-coment">${evdEsc(c)}</blockquote>`).join('')
+        : '<p class="evd-nota">Sin comentarios.</p>'}
+    </div>`;
+  window.scrollTo(0, 0);
+}
+
+// ── Cálculos ──
+function evdNumPreguntas() {
+  return INSTRUMENTO.dimensiones.reduce((s, d) => s + d.preguntas.length, 0);
+}
+
+// Promedios: "no aplica" (0) no cuenta. Grupos = promedio de todas sus respuestas juntas.
+function evdAgregar(docs) {
+  const n = evdNumPreguntas();
+  const suma = Array(n).fill(0), cuenta = Array(n).fill(0), noAplica = Array(n).fill(0);
+  docs.forEach(d => d.respuestas.forEach((r, i) => {
+    if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } else if (r === 0) noAplica[i]++;
+  }));
+  const grupo = idxs => {
+    let s = 0, c = 0;
+    idxs.forEach(i => { s += suma[i]; c += cuenta[i]; });
+    return c ? s / c : null;
+  };
+  let inicio = 0;
+  const dims = INSTRUMENTO.dimensiones.map(d => {
+    const idxs = d.preguntas.map((_, k) => inicio + k);
+    inicio += d.preguntas.length;
+    return { nombre: d.nombre, valor: grupo(idxs) };
+  });
+  const ejes = (INSTRUMENTO.ejesRadar || []).map(e => ({ nombre: e.nombre, valor: grupo(e.preguntas.map(p => p - 1)) }));
+  return {
+    promPreg: suma.map((s, i) => cuenta[i] ? s / cuenta[i] : null),
+    noAplica,
+    dims,
+    ejes,
+    general: grupo([...Array(n).keys()])
+  };
+}
+
+// Estima cuántos alumnos distintos hay detrás de un conjunto de evaluaciones:
+// en cada ciclo+grupo, la materia con más respuestas (un alumno evalúa todas sus
+// materias); luego suma. Sirve para el mínimo de anonimato.
+function evdAlumnos(docs) {
+  const porGrupo = new Map();
+  docs.forEach(d => {
+    const g = `${d.ciclo || ''}|${d.codigoGrupo || ''}`;
+    if (!porGrupo.has(g)) porGrupo.set(g, new Map());
+    const m = porGrupo.get(g);
+    m.set(d.materiaId, (m.get(d.materiaId) || 0) + 1);
+  });
+  let total = 0;
+  porGrupo.forEach(m => { total += Math.max(...m.values()); });
+  return total;
+}
+
+// Agrupa por profesor (con su número estimado de alumnos).
+function evdPorProfesor(docs) {
+  const mapa = new Map();
+  docs.forEach(d => {
+    if (!mapa.has(d.profesorId)) mapa.set(d.profesorId, { id: d.profesorId, nombre: d.profesorNombre || 'Profesor', docs: [], materias: new Set() });
+    const p = mapa.get(d.profesorId);
+    p.docs.push(d);
+    p.materias.add(d.materiaId);
+  });
+  return [...mapa.values()].map(p => ({ ...p, alumnos: evdAlumnos(p.docs) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+// ── Dibujos ──
+function evdTarjetasDimension(dims, referencia) {
+  return dims.map((d, i) => {
+    const ref = referencia ? referencia[i].valor : null;
+    const dif = (ref != null && d.valor != null) ? d.valor - ref : null;
+    return `
+    <div class="evd-dim" style="border-left-color:${evdColor(d.valor)}">
+      <span>${evdEsc(d.nombre)}</span>
+      <b style="color:${evdColor(d.valor)}">${evdFmt(d.valor)}</b>
+      ${dif != null ? `<small>${dif >= 0 ? '+' : ''}${dif.toFixed(2)} vs carrera</small>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// Radar SVG. Escala 0–5 desde el centro, anillos en 1..5.
+// opciones.compacto: más chico, sin nombres (solo valores; mismo orden que el grande).
+function evdRadar(series, etiquetas, opciones = {}) {
+  const N = etiquetas.length;
+  if (N < 3) return '';
+  const compacto = !!opciones.compacto;
+  const W = compacto ? 300 : 540, H = compacto ? 290 : 400, cx = W / 2, cy = H / 2, R = compacto ? 100 : 125;
+  const punto = (i, v) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / N;
+    return [cx + Math.cos(a) * R * (v / 5), cy + Math.sin(a) * R * (v / 5)];
+  };
+  const poligono = vals => vals.map((v, i) => punto(i, v).map(n => n.toFixed(1)).join(',')).join(' ');
+
+  let svg = `<svg class="evd-radar" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfica de radar">`;
+  for (let r = 1; r <= 5; r++) {
+    svg += `<polygon points="${poligono(Array(N).fill(r))}" fill="${r === 5 ? '#fafafa' : 'none'}" stroke="#e0e0e0" stroke-width="1"/>`;
+  }
+  for (let i = 0; i < N; i++) {
+    const [x, y] = punto(i, 5);
+    svg += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e0e0e0"/>`;
+  }
+  if (!compacto) for (let r = 1; r <= 5; r++) {
+    svg += `<text x="${cx + 3}" y="${(cy - R * r / 5 + 4).toFixed(1)}" font-size="10" fill="#aaa">${r}</text>`;
+  }
+  series.forEach(s => {
+    const vals = s.valores.map(v => v == null ? 0 : v);
+    svg += `<polygon points="${poligono(vals)}" fill="${s.punteado ? 'none' : s.color}" fill-opacity="0.18"
+      stroke="${s.color}" stroke-width="${s.punteado ? 1.5 : 2.5}" ${s.punteado ? 'stroke-dasharray="5 4"' : ''}/>`;
+    if (!s.punteado) vals.forEach((v, i) => {
+      const [x, y] = punto(i, v);
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${s.color}"/>`;
+    });
+  });
+  // Etiquetas (en dos renglones si son largas) con su valor
+  const principal = series[series.length - 1].valores;
+  if (compacto) {
+    principal.forEach((v, i) => {
+      const [x, y] = punto(i, 6.3);
+      svg += `<text x="${x.toFixed(1)}" y="${(y + 5).toFixed(1)}" font-size="15" font-weight="700" text-anchor="middle" fill="${evdColor(v)}">${evdFmt(v)}</text>`;
+    });
+    return svg + '</svg>';
+  }
+  etiquetas.forEach((et, i) => {
+    const [x, y] = punto(i, 6.1);
+    const ancla = Math.abs(x - cx) < 10 ? 'middle' : (x > cx ? 'start' : 'end');
+    const lineas = evdPartir(et);
+    const y0 = y - (lineas.length - 1) * 6;
+    svg += `<text x="${x.toFixed(1)}" y="${y0.toFixed(1)}" font-size="11.5" fill="#444" text-anchor="${ancla}">`;
+    lineas.forEach((l, k) => { svg += `<tspan x="${x.toFixed(1)}" dy="${k ? 13 : 0}">${evdEsc(l)}</tspan>`; });
+    svg += `<tspan x="${x.toFixed(1)}" dy="13" font-weight="700" fill="${evdColor(principal[i])}">${evdFmt(principal[i])}</tspan></text>`;
+  });
+  return svg + '</svg>';
+}
+
+function evdPartir(txt) {
+  if (txt.length <= 14) return [txt];
+  const medio = Math.floor(txt.length / 2);
+  let corte = txt.lastIndexOf(' ', medio);
+  if (corte < 0) corte = txt.indexOf(' ', medio);
+  return corte < 0 ? [txt] : [txt.slice(0, corte), txt.slice(corte + 1)];
+}
+
+function evdColor(v) {
+  if (v == null) return '#9e9e9e';
+  if (v >= 4.5) return '#1b7a3d';
+  if (v >= 4) return '#2e9e57';
+  if (v >= 3) return '#e08a00';
+  return '#c62828';
+}
+function evdFmt(v) { return v == null ? '—' : v.toFixed(2); }
+function evdEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function evdEstilos() {
+  if (document.getElementById('evdEstilos')) return;
+  const st = document.createElement('style');
+  st.id = 'evdEstilos';
+  st.textContent = `
+    #evdContenido { color:#333; }
+    .evd-vacio { background:#fff; padding:30px; border-radius:10px; text-align:center; color:#888; }
+    .evd-error { color:#c62828; }
+    .evd-herramientas { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:16px 0; }
+    .evd-herramientas label { font-weight:600; color:#555; display:flex; gap:8px; align-items:center; }
+    .evd-herramientas select { padding:8px 12px; border:1px solid #ddd; border-radius:6px; }
+    .evd-btn { padding:9px 16px; border:none; border-radius:8px; background:#6A2135; color:#fff; font-weight:600; cursor:pointer; white-space:nowrap; }
+    .evd-btn-sec { background:#fff; color:#6A2135; border:1.5px solid #6A2135; }
+    .evd-resumen { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
+    .evd-dato { background:#fff; border-radius:10px; padding:16px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .evd-dato b { display:block; font-size:1.8rem; color:#6A2135; }
+    .evd-dato span { color:#777; font-size:.9rem; }
+    .evd-caja { background:#fff; border-radius:10px; padding:20px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    .evd-caja h3 { margin:0 0 12px; color:#6A2135; }
+    .evd-nota { color:#888; font-size:.88rem; margin:4px 0 12px; }
+    .evd-radar-fila { display:flex; flex-wrap:wrap; gap:20px; align-items:center; justify-content:center; }
+    .evd-radar-fila > :first-child { flex:1 1 380px; max-width:540px; }
+    .evd-radar { width:100%; height:auto; display:block; }
+    .evd-dims { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; flex:1 1 260px; }
+    .evd-dim { border-left:5px solid #ccc; background:#fafafa; border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; }
+    .evd-dim span { color:#555; font-size:.9rem; }
+    .evd-dim b { font-size:1.5rem; }
+    .evd-dim small { color:#888; }
+    .evd-leyenda { display:flex; gap:16px; justify-content:center; font-size:.85rem; color:#555; }
+    .evd-leyenda i { display:inline-block; width:18px; height:4px; margin-right:6px; vertical-align:middle; border-radius:2px; }
+    .evd-leyenda i.evd-punteado { background:none; border-top:2px dashed #9e9e9e; height:0; }
+    .evd-profes { display:flex; flex-direction:column; gap:8px; }
+    .evd-profe { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1.5px solid #eee; border-radius:8px; flex-wrap:wrap; }
+    .evd-profe-info { flex:1; min-width:180px; display:flex; flex-direction:column; }
+    .evd-profe-info small { color:#888; }
+    .evd-oculto { opacity:.6; }
+    .evd-pill { color:#fff; font-weight:700; border-radius:20px; padding:4px 12px; }
+    .evd-pill-grande { font-size:1.5rem; padding:8px 18px; }
+    .evd-pocas { color:#999; font-size:.85rem; font-style:italic; }
+    .evd-cabeza { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
+    .evd-cabeza h3 { margin:0; }
+    .evd-cabeza small { color:#888; }
+    .evd-tabla { width:100%; border-collapse:collapse; font-size:.92rem; }
+    .evd-tabla th, .evd-tabla td { text-align:left; padding:8px; border-bottom:1px solid #eee; }
+    .evd-tabla th { color:#6A2135; }
+    .evd-dim-titulo { margin:18px 0 8px; color:#555; }
+    .evd-preg { display:grid; grid-template-columns:1fr 140px 44px; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #f3f3f3; font-size:.9rem; }
+    .evd-preg small { color:#999; }
+    .evd-barra { background:#eee; height:10px; border-radius:5px; overflow:hidden; }
+    .evd-barra div { height:100%; border-radius:5px; }
+    .evd-ficha { display:grid; grid-template-columns:200px minmax(0,1.5fr) minmax(0,1fr); gap:24px; align-items:start; }
+    .evd-ficha h4 { margin:0; color:#6A2135; }
+    .evd-ficha-persona { display:flex; flex-direction:column; align-items:center; text-align:center; gap:6px; }
+    .evd-ficha-persona h3 { margin:6px 0 4px; }
+    .evd-ficha-persona small { color:#888; }
+    .evd-avatar { width:130px; height:130px; border-radius:50%; background:#f8eef1; color:#6A2135; border:3px solid #6A2135;
+      display:flex; align-items:center; justify-content:center; font-size:2.6rem; font-weight:700; }
+    .evd-radar-bloque { text-align:center; }
+    .evd-radar-bloque small { color:#888; display:block; }
+    .evd-radar-pares { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
+    .evd-pocas-caja { padding:40px 0; }
+    .evd-ficha-materias { display:flex; flex-direction:column; gap:12px; }
+    .evd-leyenda-izq { justify-content:flex-start; }
+    .evd-mat { border:1.5px solid #eee; border-radius:8px; padding:10px 12px; }
+    .evd-mat-cabeza { display:flex; justify-content:space-between; gap:8px; margin-bottom:6px; }
+    .evd-mat-cabeza small { color:#888; white-space:nowrap; }
+    .evd-mat-fila { display:grid; grid-template-columns:92px 1fr 38px; gap:8px; align-items:center; font-size:.8rem; margin:4px 0; }
+    .evd-mat-fila span { color:#555; line-height:1.1; }
+    .evd-mat-barras { display:flex; flex-direction:column; gap:2px; background:#fafafa; }
+    .evd-mb { height:8px; border-radius:0 4px 4px 0; }
+    .evd-mb-prof { background:#6A2135; }
+    .evd-mb-carr { background:#cfcfcf; }
+    @media (max-width:1000px) { .evd-ficha { grid-template-columns:1fr; } }
+    .evd-coment { margin:0 0 10px; padding:10px 14px; background:#f8eef1; border-left:4px solid #6A2135; border-radius:6px; white-space:pre-wrap; }
+    @media (max-width:600px) {
+      .evd-preg { grid-template-columns:1fr 44px; }
+      .evd-preg .evd-barra { grid-column:1 / -1; grid-row:2; }
+    }`;
+  document.head.appendChild(st);
+}

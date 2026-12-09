@@ -304,6 +304,11 @@
  <p>Expediente completo de materias y calificaciones por alumno</p>
  </div>
 
+ <div class="menu-card" onclick="mostrarSeccion('evaluacionDocente')">
+ <h3>Evaluación Docente</h3>
+ <p>Resultados anónimos de la evaluación a profesores</p>
+ </div>
+
  <div class="menu-card" id="menuTiac" onclick="mostrarSeccion('tiac')" style="display:none; border-color:#7b1fa2;">
   <h3 style="color:#7b1fa2;">Transferencia TIAC</h3>
   <p>Auditoría y transferencia de alumnos a carrera técnica</p>
@@ -1049,6 +1054,15 @@
 </div>
 
 
+<!-- SECCION: EVALUACIÓN DOCENTE (resultados anónimos; lógica en evaluacionDocente.js) -->
+<div id="seccionEvaluacionDocente" class="seccion-contenido">
+ <div class="seccion-header">
+  <h2>Evaluación Docente</h2>
+  <button onclick="volverMenu()" class="btn-volver">← Volver al Menu</button>
+ </div>
+ <div id="evdContenido"></div>
+</div>
+
 <div id="seccionBoletaGlobal" class="seccion-contenido">
  <div class="seccion-header">
   <h2>Boleta Global</h2>
@@ -1122,8 +1136,10 @@
   <!-- 4. COORDINADOR: Archivo principal de inicialización y coordinación -->
   <script src="../../js/coordinador/coordinaCore.js"></script>
   <script src="../../js/coordinador/coordinaUtils.js"></script>
-  <script src="../../js/coordinador/coordinaModules.js"></script>
+  <script src="../../js/coordinador/coordinaModules.js?v=2"></script>
   <script src="../../js/coordinador/coordinadorN.js"></script>
+  <script src="../../../evaluacion/preguntas.js?v=5"></script>
+  <script src="../../js/coordinador/evaluacionDocente.js?v=2"></script>
   
   <script src="../../js/escolar/controlAlumnoEspecial.js"></script>  
   <script src="../../js/escolar/cambioPeriodo.js"></script>
