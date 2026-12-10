@@ -201,6 +201,31 @@ body.en-cuestionario {
 .nivel-icono.icono-ok { background: #e6f3ec; color: var(--ok); }
 .nivel-icono.icono-alerta { background: #fdf1e6; color: #c76a1f; }
 @keyframes aparecer { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+/* Iconos animados de las 4 áreas (solo en el círculo grande de la pantalla de nivel) */
+.ico .a-hoja { display: none; }
+.nivel-icono .a-hoja {
+  display: inline; fill: #fff; transform-box: view-box; transform-origin: 12px 12px;
+  animation: hoja 3.2s ease-in-out infinite;
+}
+@keyframes hoja {
+  0%, 25% { transform: scaleX(1); opacity: 1; }
+  60%, 85% { transform: scaleX(-1); opacity: 1; }
+  100% { transform: scaleX(-1); opacity: 0; }
+}
+.nivel-icono .a-minutos, .nivel-icono .a-horas { transform-box: view-box; transform-origin: 12px 12px; }
+.nivel-icono .a-minutos { animation: girar 3s linear infinite; }
+.nivel-icono .a-horas { animation: girar 36s linear infinite; }
+.nivel-icono .a-trazo { stroke-dasharray: 12; animation: trazo 2.6s ease-in-out infinite; }
+@keyframes trazo {
+  0%, 15% { stroke-dashoffset: 12; }
+  45%, 85% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.nivel-icono .a-bombilla { animation: encender 2.4s ease-in-out infinite; }
+@keyframes encender {
+  0%, 100% { fill: rgba(242, 201, 76, 0); }
+  50% { fill: rgba(242, 201, 76, .6); }
+}
 .nivel-etiqueta { color: var(--suave); font-weight: 600; font-size: .9rem; text-transform: uppercase; letter-spacing: .05em; }
 .nivel h2 { color: var(--vino); font-size: 1.5rem; margin: 4px 0 8px; }
 .medallas { display: flex; justify-content: center; gap: 10px; margin: 18px 0 6px; }

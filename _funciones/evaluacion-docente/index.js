@@ -290,8 +290,20 @@ function limpiar(pares) {
     .sort((x, y) => x.profesorNombre.localeCompare(y.profesorNombre) || x.materiaNombre.localeCompare(y.materiaNombre));
 }
 
+// Los nombres se guardan "APELLIDO_PATERNO APELLIDO_MATERNO NOMBRE(S)".
+// Se saltan los dos apellidos (con sus partículas: "DE LA CRUZ", "DEL VALLE"…)
+// y se toma el primer nombre. Con solo 2 palabras se toma la última.
+const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'da', 'di', 'san', 'santa', 'van', 'von', 'mc', 'mac']);
 function primerNombre(nombre) {
-  return String(nombre || '').trim().split(/\s+/)[0] || '';
+  const p = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return '';
+  let i = 0;
+  for (let ap = 0; ap < 2 && i < p.length; ap++) {
+    while (i < p.length - 1 && PARTICULAS.has(p[i].toLowerCase())) i++;
+    i++;
+  }
+  const elegido = i < p.length ? p[i] : p[p.length - 1];
+  return elegido.charAt(0).toLocaleUpperCase('es') + elegido.slice(1).toLocaleLowerCase('es');
 }
 
 function fechaMexico() {

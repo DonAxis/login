@@ -14,7 +14,9 @@
 // Requiere la regla de Firestore para evaluacionesDocentes (ver uml/reglasFirebase.txt).
 // =============================================================================
 
-const EVD_MIN_ALUMNOS = 5;
+// EN PRUEBA (2026-12-09): 1 para ver resultados con pocos alumnos. Volver a 5 antes de
+// usarlo de verdad (con 5 vuelve a aparecer solo el aviso de anonimato).
+const EVD_MIN_ALUMNOS = 1;
 
 let _evdCache = { carreraId: null, ciclo: null, docs: [], otrasVersiones: 0 };
 let _evdCiclo = null;
@@ -134,8 +136,8 @@ function evdRenderLista() {
 
     <div class="evd-caja">
       <h3>Profesores</h3>
-      <p class="evd-nota">Para cuidar el anonimato, solo se muestran resultados de profesores con
-        al menos ${EVD_MIN_ALUMNOS} alumnos que los evaluaron.</p>
+      ${EVD_MIN_ALUMNOS > 1 ? `<p class="evd-nota">Para cuidar el anonimato, solo se muestran resultados de profesores con
+        al menos ${EVD_MIN_ALUMNOS} alumnos que los evaluaron.</p>` : ''}
       <div class="evd-profes">
         ${profesores.map(p => {
           const ok = p.alumnos >= EVD_MIN_ALUMNOS;

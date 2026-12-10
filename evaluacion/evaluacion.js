@@ -34,14 +34,15 @@ const app = $('app');
 // ── Iconos de línea (dibujados aquí: sin imágenes extra que descargar) ──
 const ICONOS = {
   birrete: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/><path d="M22 10v6"/>',
-  libro: '<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>',
+  // Los 4 de las áreas traen piezas con clase a-* que solo se animan en la pantalla de nivel
+  libro: '<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/><path class="a-hoja" d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>',
   pregunta: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-  reloj: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  reloj: '<circle cx="12" cy="12" r="10"/><path class="a-horas" d="M12 12l4 2"/><path class="a-minutos" d="M12 12V6"/>',
   lista: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 8 1.5 1.5L12 7"/><path d="M14 8h3"/><path d="m8 14 1.5 1.5L12 13"/><path d="M14 14h3"/>',
   celular: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="m9.5 11 2 2 3.5-3.5"/><path d="M11 18h2"/>',
   personas: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-  examen: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
-  foco: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5A6 6 0 1 0 6 8c0 1.3.4 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  examen: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path class="a-trazo" d="m9 14 2 2 4-4"/>',
+  foco: '<path class="a-bombilla" d="M15 14c.2-1 .7-1.7 1.5-2.5A6 6 0 1 0 6 8c0 1.3.4 2.6 1.5 3.5.8.8 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
   escudo: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
   ok: '<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>',
   alerta: '<circle cx="12" cy="12" r="10"/><path d="M12 7v6"/><path d="M12 17h.01"/>',
@@ -346,7 +347,6 @@ function pantallaIntro() {
   app.innerHTML = `
     <div class="tarjeta saludo">
       <div class="saludo-cab">
-        <span class="circulo-ico">${ico('birrete')}</span>
         <h2>${estado.nombre ? '¡Hola, ' + esc(estado.nombre) + '!' : '¡Hola!'}</h2>
       </div>
       <p>Vas a evaluar a tus profesores del ciclo <strong>${esc(estado.ciclo)}</strong>.</p>
@@ -359,7 +359,7 @@ function pantallaIntro() {
     </div>
 
     <div class="tarjeta">
-      <h2 class="titulo-ico">${ico('lista')} Cómo contestar</h2>
+      <h2>Cómo contestar</h2>
       <div class="escala escala-muestra">${muestra}<span class="op op-na op-muestra" data-v="0">N/A</span></div>
       <ul class="claves">
         <li><b class="c1">1</b> = Totalmente en desacuerdo</li>
@@ -367,7 +367,6 @@ function pantallaIntro() {
         <li><b>N/A</b> = No aplica <span class="suave">(si esa situación nunca ocurrió)</span></li>
       </ul>
       <div class="nota-guardado">
-        ${ico('celular')}
         <div><strong>Tu avance se guarda en este celular.</strong>
         Si sales, vuelve con tus datos y continúa donde te quedaste (${DIAS_BORRADOR} días).</div>
       </div>
@@ -642,7 +641,7 @@ function pantallaFinal({ yaEvaluo, ciclo }) {
       <h1>¡Gracias${estado.nombre ? ', ' + esc(estado.nombre) : ''}!</h1>
       <p>Tu evaluación fue enviada de forma anónima.</p>
       ${medallasHTML(INSTRUMENTO.dimensiones.length)}
-      <div class="insignia">${ico('premio')} Evaluador ILB${ciclo ? ' · ' + esc(ciclo) : ''}</div>
+      <div class="insignia">Evaluador ILB${ciclo ? ' · ' + esc(ciclo) : ''}</div>
       <p style="color:var(--suave)">Tus respuestas ayudarán a mejorar las clases. Ya puedes cerrar esta página.</p>
       ${MODO_DEMO ? '<p style="color:var(--suave);margin-top:10px">(Modo de prueba: no se envió nada.)</p>' : ''}
     </div>`;
