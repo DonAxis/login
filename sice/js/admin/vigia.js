@@ -17,22 +17,16 @@ let _vgPlan = null; // { carreraIds, refs: Map(path→ref), resumen, authPendien
 
 async function vigiaBorrarCarrerasPrueba() {
   const carrerasSnap = await db.collection('carreras').get();
-  const carreras = carrerasSnap.docs
-    .map(d => ({ id: d.id, nombre: d.data().nombre || '(sin nombre)', codigo: d.data().codigo || '' }))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre));
-
-  const lista = carreras.map((c, i) => `${i + 1}. ${c.nombre}  [${c.codigo || c.id}]`).join('\n');
-  const resp = prompt(
-    'BORRAR CARRERAS DE PRUEBA\n\n' +
-    'Escribe los NÚMEROS de las carreras de prueba, separados por coma (ej. 3,7).\n' +
-    'Primero solo se analiza: no se borra nada todavía.\n\n' + lista
-  );
-  if (!resp) return;
-
-  const elegidas = [...new Set(resp.split(',').map(s => parseInt(s.trim(), 10)))]
-    .filter(n => n >= 1 && n <= carreras.length)
-    .map(n => carreras[n - 1]);
-  if (!elegidas.length) { alert('No elegiste ninguna carrera válida.'); return; }
+  // Fijo: solo la carrera de prueba "Matematicas" (código MAT, descripción "Cuenta prueba").
+  // Se conserva "Área de Práctica y Prueba" (PRUEBA) como espacio de pruebas.
+  const elegidas = carrerasSnap.docs
+    .filter(d => d.data().codigo === 'MAT' && d.data().descripcion === 'Cuenta prueba')
+    .map(d => ({ id: d.id, nombre: d.data().nombre || '(sin nombre)', codigo: d.data().codigo }));
+  if (elegidas.length !== 1) {
+    alert(`Se esperaba encontrar 1 carrera MAT de prueba y se encontraron ${elegidas.length}. No se hace nada.`);
+    return;
+  }
+  if (!confirm(`Se va a ANALIZAR la carrera "${elegidas[0].nombre}" [MAT].\nTodavía no se borra nada. ¿Continuar?`)) return;
 
   _vgMostrar('<p>Analizando… (no se borra nada)</p>');
   try {
