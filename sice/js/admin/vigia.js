@@ -67,11 +67,15 @@ async function _vgAnalizar(elegidas) {
   const otros = usuarios.filter(d => !['alumno', 'profesor'].includes(d.data().rol));
   const alumnoIds = alumnos.map(d => d.id);
 
-  // 2. Profesores: solo se borran si NO tienen asignaciones en otras carreras
+  // 2. Profesores: solo se borran si NO tienen asignaciones NI calificaciones en otras carreras
+  //    (las asignaciones se borran en cada Cambiar Periodo; las calificaciones quedan)
   const profesBorrar = [], profesConservar = [];
   for (const p of profesCandidatos) {
-    const asig = await db.collection('profesorMaterias').where('profesorId', '==', p.id).get();
-    const enOtra = asig.docs.some(a => !ids.includes(a.data().carreraId));
+    const [asig, cals] = await Promise.all([
+      db.collection('profesorMaterias').where('profesorId', '==', p.id).get(),
+      db.collection('calificaciones').where('profesorId', '==', p.id).get()
+    ]);
+    const enOtra = [...asig.docs, ...cals.docs].some(a => !ids.includes(a.data().carreraId));
     (enOtra ? profesConservar : profesBorrar).push(p);
   }
 
