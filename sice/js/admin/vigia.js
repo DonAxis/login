@@ -1,5 +1,210 @@
 // Vigía — herramienta de mantenimiento puntual
+//
+// Tarea activa (2026-12-09): borrar carreras de PRUEBA con todo lo que cuelga de ellas.
+// Paso 1 (analizar): no borra nada, muestra conteos y la lista de alumnos/profesores.
+// Paso 2 (borrar): solo si el usuario escribe BORRAR.
+// Requiere la cuenta superadmin (las reglas de Firestore solo la dejan borrar todo).
 
 function accionVigia() {
-  alert('Sin novedad al frente');
+  vigiaBorrarCarrerasPrueba();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Borrar carreras de prueba
+// ─────────────────────────────────────────────────────────────────────────────
+
+let _vgPlan = null; // { carreraIds, refs: Map(path→ref), resumen, authPendientes }
+
+async function vigiaBorrarCarrerasPrueba() {
+  const carrerasSnap = await db.collection('carreras').get();
+  const carreras = carrerasSnap.docs
+    .map(d => ({ id: d.id, nombre: d.data().nombre || '(sin nombre)', codigo: d.data().codigo || '' }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+  const lista = carreras.map((c, i) => `${i + 1}. ${c.nombre}  [${c.codigo || c.id}]`).join('\n');
+  const resp = prompt(
+    'BORRAR CARRERAS DE PRUEBA\n\n' +
+    'Escribe los NÚMEROS de las carreras de prueba, separados por coma (ej. 3,7).\n' +
+    'Primero solo se analiza: no se borra nada todavía.\n\n' + lista
+  );
+  if (!resp) return;
+
+  const elegidas = [...new Set(resp.split(',').map(s => parseInt(s.trim(), 10)))]
+    .filter(n => n >= 1 && n <= carreras.length)
+    .map(n => carreras[n - 1]);
+  if (!elegidas.length) { alert('No elegiste ninguna carrera válida.'); return; }
+
+  _vgMostrar('<p>Analizando… (no se borra nada)</p>');
+  try {
+    await _vgAnalizar(elegidas);
+  } catch (e) {
+    console.error(e);
+    _vgMostrar(`<p style="color:#b00">Error al analizar: ${_vgEsc(e.message)}</p>`);
+  }
+}
+
+// Consulta "campo in valores" en bloques de 10 (límite de Firestore)
+async function _vgPorCampo(coleccion, campo, valores) {
+  const docs = [];
+  for (let i = 0; i < valores.length; i += 10) {
+    const snap = await db.collection(coleccion).where(campo, 'in', valores.slice(i, i + 10)).get();
+    docs.push(...snap.docs);
+  }
+  return docs;
+}
+
+async function _vgAnalizar(elegidas) {
+  const ids = elegidas.map(c => c.id);
+  const refs = new Map();
+  const conteo = {};
+  const agregar = (col, docs) => {
+    docs.forEach(d => {
+      if (!refs.has(d.ref.path)) {
+        refs.set(d.ref.path, d.ref);
+        conteo[col] = (conteo[col] || 0) + 1;
+      }
+    });
+  };
+
+  // 1. Usuarios de esas carreras
+  const usuarios = await _vgPorCampo('usuarios', 'carreraId', ids);
+  const alumnos = usuarios.filter(d => d.data().rol === 'alumno');
+  const profesCandidatos = usuarios.filter(d => d.data().rol === 'profesor');
+  const otros = usuarios.filter(d => !['alumno', 'profesor'].includes(d.data().rol));
+  const alumnoIds = alumnos.map(d => d.id);
+
+  // 2. Profesores: solo se borran si NO tienen asignaciones en otras carreras
+  const profesBorrar = [], profesConservar = [];
+  for (const p of profesCandidatos) {
+    const asig = await db.collection('profesorMaterias').where('profesorId', '==', p.id).get();
+    const enOtra = asig.docs.some(a => !ids.includes(a.data().carreraId));
+    (enOtra ? profesConservar : profesBorrar).push(p);
+  }
+
+  agregar('usuarios (alumnos)', alumnos);
+  agregar('usuarios (profesores)', profesBorrar);
+
+  // 3. Todo lo que tiene carreraId
+  for (const col of ['materias', 'profesorMaterias', 'grupos', 'calificaciones', 'inscripcionesEspeciales',
+                     'historialAcademico', 'historialCalificaciones', 'historialGrupos', 'registroCambios',
+                     'horarios', 'alumnoMaterias', 'evaluacionesDocentes']) {
+    agregar(col, await _vgPorCampo(col, 'carreraId', ids));
+  }
+
+  // 4. Lo que cuelga de los alumnos aunque no traiga carreraId
+  if (alumnoIds.length) {
+    for (const col of ['calificaciones', 'inscripcionesEspeciales', 'reportesPrefecto', 'registroCambios',
+                       'historialCalificaciones', 'alumnoMaterias']) {
+      agregar(col, await _vgPorCampo(col, 'alumnoId', alumnoIds));
+    }
+    for (const id of alumnoIds) {
+      const h = await db.collection('historialAcademico').doc(id).get();
+      if (h.exists) agregar('historialAcademico', [h]);
+      const FP = firebase.firestore.FieldPath.documentId();
+      const marcas = await db.collection('evaluacionesHechas')
+        .where(FP, '>=', id + '_').where(FP, '<', id + '_').get();
+      agregar('evaluacionesHechas', marcas.docs);
+    }
+  }
+
+  // 5. Config del periodo y la carrera misma
+  for (const id of ids) {
+    const cfg = await db.collection('config').doc(`periodo_${id}`).get();
+    if (cfg.exists) agregar('config (periodo)', [cfg]);
+    agregar('carreras', [await db.collection('carreras').doc(id).get()]);
+  }
+
+  _vgPlan = {
+    carreraIds: ids,
+    refs,
+    authPendientes: [...alumnos, ...profesBorrar].map(d => d.data().email).filter(Boolean)
+  };
+
+  // ── Reporte ──
+  const filasConteo = Object.entries(conteo)
+    .map(([c, n]) => `<tr><td>${_vgEsc(c)}</td><td style="text-align:right">${n}</td></tr>`).join('');
+  const listaUsuarios = (arr) => arr.length
+    ? '<ul>' + arr.map(d => {
+        const u = d.data();
+        return `<li>${_vgEsc(u.nombre || '(sin nombre)')} — ${_vgEsc(u.matricula || u.email || d.id)}</li>`;
+      }).join('') + '</ul>'
+    : '<p><i>Ninguno</i></p>';
+
+  _vgMostrar(`
+    <h3 style="margin-top:0">Análisis (todavía no se borró nada)</h3>
+    <p><b>Carreras:</b> ${elegidas.map(c => _vgEsc(c.nombre)).join(', ')}</p>
+    <table style="border-collapse:collapse;width:100%;margin-bottom:12px" border="1" cellpadding="4">
+      <tr style="background:#eee"><th style="text-align:left">Colección</th><th>Documentos</th></tr>
+      ${filasConteo}
+      <tr style="background:#eee"><td><b>Total</b></td><td style="text-align:right"><b>${refs.size}</b></td></tr>
+    </table>
+    <p><b>Alumnos que se borrarán (${alumnos.length}):</b> revisa que NINGUNO sea real.</p>${listaUsuarios(alumnos)}
+    <p><b>Profesores que se borrarán (${profesBorrar.length}):</b></p>${listaUsuarios(profesBorrar)}
+    ${profesConservar.length ? `<p><b>Profesores que se CONSERVAN</b> (dan clase en otra carrera real; solo se borran sus asignaciones de prueba):</p>${listaUsuarios(profesConservar)}` : ''}
+    ${otros.length ? `<p><b>Otros usuarios con esa carrera que NO se tocan</b> (coordinadores, etc. — cámbiales la carrera a mano):</p>${listaUsuarios(otros)}` : ''}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <button onclick="_vgCerrar()" style="padding:8px 16px">Cancelar</button>
+      <button onclick="_vgEjecutar(this)" style="padding:8px 16px;background:#b71c1c;color:#fff;border:none;border-radius:4px">Borrar todo esto</button>
+    </div>
+  `);
+}
+
+async function _vgEjecutar(btn) {
+  if (!_vgPlan) return;
+  const ok = prompt(`Se borrarán ${_vgPlan.refs.size} documentos para siempre.\nPara confirmar escribe BORRAR`);
+  if (ok !== 'BORRAR') { alert('Cancelado. No se borró nada.'); return; }
+
+  btn.disabled = true;
+  const refs = [..._vgPlan.refs.values()];
+  let hechos = 0;
+  try {
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = db.batch();
+      refs.slice(i, i + 400).forEach(r => batch.delete(r));
+      await batch.commit();
+      hechos += Math.min(400, refs.length - i);
+      btn.textContent = `Borrando… ${hechos}/${refs.length}`;
+    }
+  } catch (e) {
+    console.error(e);
+    _vgMostrar(`<p style="color:#b00">Error después de borrar ${hechos} de ${refs.length}: ${_vgEsc(e.message)}</p>
+      <p>Puedes volver a correr Vigía con las mismas carreras: retomará lo que falte.</p>
+      <button onclick="_vgCerrar()">Cerrar</button>`);
+    return;
+  }
+
+  const correos = _vgPlan.authPendientes;
+  _vgPlan = null;
+  _vgMostrar(`
+    <h3 style="margin-top:0">Listo: ${refs.length} documentos borrados</h3>
+    ${correos.length ? `
+      <p>Opcional: las cuentas de acceso (Firebase Authentication) no se pueden borrar desde aquí.
+      Ya no pueden entrar a nada porque no tienen ficha, pero si quieres limpiarlas ve a
+      Firebase → Authentication → Usuarios y borra estos correos:</p>
+      <textarea readonly style="width:100%;height:120px">${_vgEsc(correos.join('\n'))}</textarea>` : ''}
+    <div style="text-align:right;margin-top:12px"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>
+  `);
+}
+
+// ── Ventana simple ──
+function _vgMostrar(html) {
+  let fondo = document.getElementById('vgFondo');
+  if (!fondo) {
+    fondo = document.createElement('div');
+    fondo.id = 'vgFondo';
+    fondo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+    fondo.innerHTML = '<div id="vgCaja" style="background:#fff;color:#222;max-width:640px;width:100%;max-height:90vh;overflow:auto;border-radius:8px;padding:20px;font-family:sans-serif;font-size:14px"></div>';
+    document.body.appendChild(fondo);
+  }
+  document.getElementById('vgCaja').innerHTML = html;
+}
+
+function _vgCerrar() {
+  const f = document.getElementById('vgFondo');
+  if (f) f.remove();
+  _vgPlan = null;
+}
+
+function _vgEsc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

@@ -329,7 +329,7 @@ async function entrar(ev) {
     inactivo: 'No estás inscrito en el periodo actual.',
     sin_materias: 'Aún no tienes materias con profesor asignado en este ciclo.',
     cerrada: 'La evaluación no está abierta en este momento.',
-    no_disponible: 'Todavía no se abre. Podrás evaluar a tus profesores en cuanto se capturen las calificaciones de tu 2º parcial (en maestría, de tu parcial).',
+    no_disponible: 'La evaluación docente no se encuentra disponible en este periodo.',
     sin_ciclo: 'La evaluación aún no está configurada para tu carrera. Avisa a tu coordinador.',
     sin_conexion: 'No pudimos conectar. Revisa tu internet e intenta de nuevo.'
   };

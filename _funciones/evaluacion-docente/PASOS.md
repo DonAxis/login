@@ -33,6 +33,9 @@ Igual que los pasos 2 y 3 de `_funciones/PASOS.md`, con estos cambios:
 3. **Punto de entrada:** `evaluacionDocente` (no `helloHttp`)
 4. Guardar y volver a implementar (2–4 min).
 
+> ✅ **Desplegada el 2026-12-09.** URL: `https://evaluacion-docente-1094486519116.northamerica-south1.run.app` · punto de entrada `evaluacionDocente`.
+> En la consola de Cloud Run, al crear, dejar marcada la opción **Función** (editor intercalado) — si pide "URL de la imagen del contenedor" es que no está seleccionada.
+
 ## Paso 3 — Revisar la URL
 Debe ser `https://evaluacion-docente-1094486519116.northamerica-south1.run.app`.
 Si Google da otra distinta, avísame: hay que cambiarla en `evaluacion/evaluacion.js`
