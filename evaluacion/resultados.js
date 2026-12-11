@@ -109,8 +109,9 @@ function evrBloque(titulo, subtitulo, res, min) {
   if (!agg) {
     return `<div class="evr-caja">
       <h3>${evrEsc(titulo)}</h3><small class="evr-sub">${evrEsc(subtitulo)}</small>
-      <p class="evr-pocas">Todavía no hay suficientes respuestas para mostrar resultados
-      (se necesitan al menos ${min} alumno${min === 1 ? '' : 's'}).</p>
+      <p class="evr-pocas">${min > 1
+        ? `Todavía no hay suficientes respuestas para mostrar resultados (se necesitan al menos ${min} alumnos).`
+        : 'Aún no hay respuestas.'}</p>
     </div>`;
   }
   return `<div class="evr-caja">

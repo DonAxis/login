@@ -29,7 +29,7 @@
 //   Nunca se devuelven comentarios, materias, grupos ni respuestas individuales.
 //
 // Ajustes sin volver a publicar: documento config/evaluacionDocente en Firestore
-//   minAlumnos: número (por defecto 5) · resultadosAlumnos: true/false (por defecto false)
+//   minAlumnos: número (por defecto 1 = sin mínimo, decisión 2026-12-10: hay grupos de 2 alumnos) · resultadosAlumnos: true/false (por defecto false)
 //
 // Estados: 'ok' | 'no_encontrado' | 'inactivo' | 'sin_materias' | 'ya_evaluo'
 //          | 'no_disponible' | 'sin_ciclo' | 'cerrada' | 'datos_invalidos' | 'error'
@@ -228,7 +228,7 @@ functions.http('evaluacionDocente', async (req, res) => {
 async function leerAjustes() {
   const doc = await db.collection('config').doc('evaluacionDocente').get();
   const d = doc.exists ? doc.data() : {};
-  const min = Number.isInteger(d.minAlumnos) && d.minAlumnos >= 1 ? d.minAlumnos : 5;
+  const min = Number.isInteger(d.minAlumnos) && d.minAlumnos >= 1 ? d.minAlumnos : 1;
   return { min, resultadosAlumnos: d.resultadosAlumnos === true };
 }
 

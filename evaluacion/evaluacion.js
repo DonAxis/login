@@ -702,7 +702,7 @@ function pantallaResultados(r) {
     ${evrBloque('Tu carrera', 'Promedio de todos los profesores', r.carrera, r.min)}
     <div class="evr-caja">
       <h3>Profesores</h3>
-      <small class="evr-sub" style="margin-bottom:12px">Solo se muestran profesores evaluados por al menos ${r.min} alumno${r.min === 1 ? '' : 's'}.</small>
+      ${r.min > 1 ? `<small class="evr-sub" style="margin-bottom:12px">Solo se muestran profesores evaluados por al menos ${r.min} alumnos.</small>` : ''}
       ${profes || '<p class="evr-pocas">Aún no hay profesores evaluados.</p>'}
     </div>
     <button class="btn btn-sec btn-bloque" type="button" id="btnVolverLogin">‹ Volver</button>
