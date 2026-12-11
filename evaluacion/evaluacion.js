@@ -13,6 +13,9 @@ const DIAS_BORRADOR = 7;
 const SEG_POR_RESPUESTA = 4;           // para estimar el tiempo restante
 const MAX_COMENTARIO = 600;            // igual que en la ventanilla
 const MODO_DEMO = new URLSearchParams(location.search).has('demo');
+// Vista de resultados para alumnos: escondida hasta que se apruebe. Aparece solo con
+// ?resultados=1 y además la ventanilla la tiene apagada salvo config/evaluacionDocente.resultadosAlumnos.
+const MOSTRAR_RESULTADOS = new URLSearchParams(location.search).has('resultados');
 
 // Preguntas en una sola lista, recordando a qué dimensión pertenecen
 const PREGUNTAS = [];
@@ -276,11 +279,13 @@ function pantallaLogin(mensajeError = '') {
         <small>Los mismos datos con los que consultas tu boleta.</small>
       </div>
       <button id="btnEntrar" class="btn btn-pri btn-bloque" type="submit">Comenzar</button>
+      ${MOSTRAR_RESULTADOS ? '<button id="btnResultados" class="btn btn-sec btn-bloque" type="button" style="margin-top:10px">Ver resultados de mi carrera</button>' : ''}
       <p id="errLogin" class="error-txt">${esc(mensajeError)}</p>
     </form>
     ${MODO_DEMO ? '<p class="cargando" style="padding:0">Modo de prueba: escribe cualquier dato.</p>' : ''}
   `;
   $('formLogin').addEventListener('submit', entrar);
+  if (MOSTRAR_RESULTADOS) $('btnResultados').addEventListener('click', verResultados);
 }
 
 async function entrar(ev) {
@@ -645,6 +650,82 @@ function pantallaFinal({ yaEvaluo, ciclo }) {
       <p style="color:var(--suave)">Tus respuestas ayudarán a mejorar las clases. Ya puedes cerrar esta página.</p>
       ${MODO_DEMO ? '<p style="color:var(--suave);margin-top:10px">(Modo de prueba: no se envió nada.)</p>' : ''}
     </div>`;
+}
+
+// ── Resultados de la carrera (vista del alumno, en evaluación con autoridades) ──
+async function verResultados() {
+  const matricula = $('inMatricula').value.trim();
+  const email = $('inEmail').value.trim().toLowerCase();
+  const err = $('errLogin');
+  if (!matricula || !email) { err.textContent = 'Escribe tu matrícula y tu correo.'; return; }
+  const btn = $('btnResultados');
+  btn.disabled = true;
+  btn.textContent = 'Cargando resultados...';
+  err.textContent = '';
+  let r;
+  try {
+    r = MODO_DEMO ? resultadosDemo() : await llamarVentanilla({ accion: 'resultadosCarrera', matricula, email });
+  } catch (e) {
+    r = { estado: 'sin_conexion' };
+  }
+  estado.matricula = matricula;
+  estado.email = email;
+  if (r.estado === 'ok') return pantallaResultados(r);
+  const mensajes = {
+    no_encontrado: 'No encontramos un alumno con esa matrícula y correo. Verifica tus datos.',
+    datos_invalidos: 'Revisa que tu matrícula y correo estén bien escritos.',
+    inactivo: 'No estás inscrito en el periodo actual.',
+    resultados_cerrados: 'Los resultados no están disponibles por ahora.',
+    sin_conexion: 'No pudimos conectar. Revisa tu internet e intenta de nuevo.'
+  };
+  btn.disabled = false;
+  btn.textContent = 'Ver resultados de mi carrera';
+  err.textContent = mensajes[r.estado] || 'Ocurrió un error. Intenta de nuevo en unos minutos.';
+}
+
+function pantallaResultados(r) {
+  modoCuestionario(false);
+  evrEstilos();
+  const profes = (r.profesores || []).map(p => {
+    const agg = evrAgregar(p);
+    return `<div class="evr-prof">
+      <div class="evr-prof-cab"><b>${esc(p.nombre)}</b>
+        ${agg ? `<span class="evr-pill" style="background:${evrColor(agg.general)}">${evrFmt(agg.general)}</span>` : ''}</div>
+      ${agg ? evrBarras(agg) : '<p class="evr-pocas" style="margin:0">Aún sin suficientes respuestas.</p>'}
+    </div>`;
+  }).join('');
+  app.innerHTML = `
+    <section class="portada">
+      <h1>Resultados de tu carrera</h1>
+      <p>Promedios de la evaluación docente (escala 1 a 5), de todos los ciclos.</p>
+    </section>
+    ${evrBloque('Tu carrera', 'Promedio de todos los profesores', r.carrera, r.min)}
+    <div class="evr-caja">
+      <h3>Profesores</h3>
+      <small class="evr-sub" style="margin-bottom:12px">Solo se muestran profesores evaluados por al menos ${r.min} alumno${r.min === 1 ? '' : 's'}.</small>
+      ${profes || '<p class="evr-pocas">Aún no hay profesores evaluados.</p>'}
+    </div>
+    <button class="btn btn-sec btn-bloque" type="button" id="btnVolverLogin">‹ Volver</button>
+  `;
+  $('btnVolverLogin').addEventListener('click', () => pantallaLogin());
+  window.scrollTo(0, 0);
+}
+
+function resultadosDemo() {
+  const azar = (base) => {
+    const suma = [], cuenta = [];
+    for (let i = 0; i < N; i++) { const c = 20; cuenta.push(c); suma.push(Math.round(c * Math.min(5, Math.max(1, base + (Math.random() - .5))))); }
+    return { alumnos: 20, suma, cuenta };
+  };
+  return {
+    estado: 'ok', min: 5, carrera: azar(4.1),
+    profesores: [
+      { nombre: 'Mtra. Laura Hernández Ruiz', ...azar(4.6) },
+      { nombre: 'Lic. Jorge Martínez Salas', ...azar(3.7) },
+      { nombre: 'Ing. Patricia Gómez Torres', alumnos: 3, pocas: true },
+      { nombre: 'Mtro. Ricardo Flores Vega', ...azar(4.2) }
+    ]
+  };
 }
 
 // ── Datos inventados para ?demo=1 ──

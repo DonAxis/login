@@ -50,6 +50,19 @@
       </h3>
       <p id="descReportes">Cargando...</p>
     </div>
+
+    <div class="card-profesor" onclick="verMiEvaluacion()">
+      <h3>Mi Evaluación</h3>
+      <p>Resultados de la evaluación docente</p>
+    </div>
+  </div>
+
+  <!-- SECCIÓN: MI EVALUACIÓN (resultados anónimos vía la ventanilla; lógica en evaluacionProfesor.js) -->
+  <div id="seccionMiEvaluacion" class="seccion-contenido" style="display: none;">
+    <div class="seccion-header">
+      <h2>Mi Evaluación Docente</h2>
+    </div>
+    <div id="contenidoMiEvaluacion" style="max-width: 760px; margin: 0 auto;"></div>
   </div>
 
   <!-- SECCIÓN: MATERIAS (se muestra al hacer clic en "Mis Materias") -->
@@ -153,6 +166,9 @@
   <script src="../../js/utils/calificaciones.js"></script>
   <script src="../../js/profe/controlProfesor.js"></script>
   <script src="../../js/profe/reportesProfesor.js"></script>
+  <script src="../../../evaluacion/preguntas.js?v=5"></script>
+  <script src="../../../evaluacion/resultados.js?v=1"></script>
+  <script src="../../js/profe/evaluacionProfesor.js?v=1"></script>
   <!--<script src="controlAlumnoEspecial.js"></script>-->
 
 </body>

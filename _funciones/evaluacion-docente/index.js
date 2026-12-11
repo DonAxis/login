@@ -15,8 +15,25 @@
 //     → guarda las respuestas SIN ningún dato del alumno y, aparte, una marca
 //       de "ya evaluó" que NO apunta a las respuestas.
 //
+//   { accion: 'profesor', idToken }
+//     → el profesor (con su sesión de Firebase) ve SUS resultados ya calculados:
+//       { estado: 'ok', min, general: Resumen, actual: Resumen, ciclos: [...] }
+//
+//   { accion: 'resultadosCarrera', matricula, email }
+//     → el alumno ve el resultado general de los profesores de su carrera.
+//       Apagado salvo config/evaluacionDocente.resultadosAlumnos === true.
+//       { estado: 'ok', min, carrera: Resumen, profesores: [{ nombre, ...Resumen }] }
+//
+//   Resumen = { alumnos, suma[21], cuenta[21] }  (sumas por pregunta, sin N/A)
+//           | { alumnos, pocas: true }           (menos de "min" alumnos: no se muestra)
+//   Nunca se devuelven comentarios, materias, grupos ni respuestas individuales.
+//
+// Ajustes sin volver a publicar: documento config/evaluacionDocente en Firestore
+//   minAlumnos: número (por defecto 5) · resultadosAlumnos: true/false (por defecto false)
+//
 // Estados: 'ok' | 'no_encontrado' | 'inactivo' | 'sin_materias' | 'ya_evaluo'
 //          | 'no_disponible' | 'sin_ciclo' | 'cerrada' | 'datos_invalidos' | 'error'
+//          | 'sin_sesion' (profesor) | 'resultados_cerrados' (alumno)
 //
 // Cuándo se abre: para cada alumno, en cuanto CUALQUIERA de sus profesores del
 // ciclo capturó su 2º parcial (o el 1º en carreras de un solo parcial: maestrías,
@@ -70,10 +87,22 @@ functions.http('evaluacionDocente', async (req, res) => {
     }
     cuerpo = cuerpo || {};
 
-    if (cuerpo.accion !== 'materias' && cuerpo.accion !== 'enviar') {
+    if (!['materias', 'enviar', 'profesor', 'resultadosCarrera'].includes(cuerpo.accion)) {
       return res.status(400).json({ estado: 'datos_invalidos' });
     }
-    if (!VENTANA_ABIERTA) return res.status(200).json({ estado: 'cerrada' });
+
+    // ── Resultados del profesor (identificado con su sesión de Firebase) ──
+    if (cuerpo.accion === 'profesor') {
+      let uid;
+      try {
+        uid = (await admin.auth().verifyIdToken(String(cuerpo.idToken || ''))).uid;
+      } catch (e) {
+        return res.status(200).json({ estado: 'sin_sesion' });
+      }
+      return res.status(200).json(await resultadosProfesor(uid));
+    }
+
+    if (!VENTANA_ABIERTA && cuerpo.accion !== 'resultadosCarrera') return res.status(200).json({ estado: 'cerrada' });
 
     const matricula = String(cuerpo.matricula || '').trim();
     const email = String(cuerpo.email || '').trim().toLowerCase();
@@ -93,6 +122,10 @@ functions.http('evaluacionDocente', async (req, res) => {
     const docAlumno = snap.docs[0];
     const a = docAlumno.data();
     if (a.activo === false) return res.status(200).json({ estado: 'inactivo' });
+
+    if (cuerpo.accion === 'resultadosCarrera') {
+      return res.status(200).json(await resultadosCarrera(a.carreraId));
+    }
 
     // ── 2. Ciclo actual de su carrera + pares profesor/materia ──
     const [periodo, pares] = await Promise.all([
@@ -189,6 +222,91 @@ functions.http('evaluacionDocente', async (req, res) => {
     return res.status(500).json({ estado: 'error' });
   }
 });
+
+// ── Resultados ya calculados (profesor y alumnos) ──
+
+async function leerAjustes() {
+  const doc = await db.collection('config').doc('evaluacionDocente').get();
+  const d = doc.exists ? doc.data() : {};
+  const min = Number.isInteger(d.minAlumnos) && d.minAlumnos >= 1 ? d.minAlumnos : 5;
+  return { min, resultadosAlumnos: d.resultadosAlumnos === true };
+}
+
+function docsValidos(snap) {
+  return snap.docs.map(d => d.data()).filter(d =>
+    d.version === VERSION_INSTRUMENTO && Array.isArray(d.respuestas) && d.respuestas.length === NUM_PREGUNTAS);
+}
+
+// Alumnos distintos estimados: en cada ciclo+grupo, la materia con más respuestas
+// (un alumno evalúa todas sus materias); luego se suma. Igual que el panel del coordinador.
+function contarAlumnos(docs) {
+  const porGrupo = new Map();
+  docs.forEach(d => {
+    const g = `${d.ciclo || ''}|${d.codigoGrupo || ''}`;
+    if (!porGrupo.has(g)) porGrupo.set(g, new Map());
+    const m = porGrupo.get(g);
+    m.set(d.materiaId, (m.get(d.materiaId) || 0) + 1);
+  });
+  let total = 0;
+  porGrupo.forEach(m => { total += Math.max(...m.values()); });
+  return total;
+}
+
+// Solo sumas por pregunta (sin N/A): con eso la página calcula áreas y radar.
+function resumen(docs, min) {
+  const alumnos = contarAlumnos(docs);
+  if (alumnos < min) return { alumnos, pocas: true };
+  const suma = Array(NUM_PREGUNTAS).fill(0), cuenta = Array(NUM_PREGUNTAS).fill(0);
+  docs.forEach(d => d.respuestas.forEach((r, i) => { if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } }));
+  return { alumnos, suma, cuenta };
+}
+
+async function resultadosProfesor(uid) {
+  const [ajustes, snap] = await Promise.all([
+    leerAjustes(),
+    db.collection('evaluacionesDocentes').where('profesorId', '==', uid).get()
+  ]);
+  const docs = docsValidos(snap);
+  // "Periodo actual" = el ciclo vigente de cada carrera donde lo evaluaron
+  const carreras = [...new Set(docs.map(d => d.carreraId).filter(Boolean))];
+  const ciclos = await Promise.all(carreras.map(leerCiclo));
+  const vigente = new Map(carreras.map((c, i) => [c, ciclos[i] && ciclos[i].ciclo]));
+  const actual = docs.filter(d => d.ciclo && vigente.get(d.carreraId) === d.ciclo);
+  return {
+    estado: 'ok',
+    min: ajustes.min,
+    ciclos: [...new Set(actual.map(d => d.ciclo))].sort(),
+    general: resumen(docs, ajustes.min),
+    actual: resumen(actual, ajustes.min)
+  };
+}
+
+// Memoria de la instancia: muchos alumnos de la misma carrera no vuelven a leer todo
+const _cacheCarrera = new Map(); // carreraId → { hasta, datos }
+async function resultadosCarrera(carreraId) {
+  const ajustes = await leerAjustes();
+  if (!ajustes.resultadosAlumnos) return { estado: 'resultados_cerrados' };
+  if (!carreraId) return { estado: 'ok', min: ajustes.min, carrera: { alumnos: 0, pocas: true }, profesores: [] };
+  const guardado = _cacheCarrera.get(carreraId);
+  if (guardado && guardado.hasta > Date.now() && guardado.min === ajustes.min) return guardado.datos;
+
+  const docs = docsValidos(await db.collection('evaluacionesDocentes').where('carreraId', '==', carreraId).get());
+  const porProfesor = new Map();
+  docs.forEach(d => {
+    if (!porProfesor.has(d.profesorId)) porProfesor.set(d.profesorId, { nombre: d.profesorNombre || 'Profesor', docs: [] });
+    porProfesor.get(d.profesorId).docs.push(d);
+  });
+  const datos = {
+    estado: 'ok',
+    min: ajustes.min,
+    carrera: resumen(docs, ajustes.min),
+    profesores: [...porProfesor.values()]
+      .map(p => ({ nombre: p.nombre, ...resumen(p.docs, ajustes.min) }))
+      .sort((x, y) => x.nombre.localeCompare(y.nombre))
+  };
+  _cacheCarrera.set(carreraId, { hasta: Date.now() + 10 * 60 * 1000, min: ajustes.min, datos });
+  return datos;
+}
 
 // ── Ciclo escolar vigente de la carrera (config/periodo_{carreraId}) ──
 // Devuelve { ciclo, inicio } (inicio = fecha del último "Cambiar Periodo", en ms) o null.

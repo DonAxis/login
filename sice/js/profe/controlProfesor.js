@@ -1338,7 +1338,9 @@ function volverMenuProfe() {
   document.getElementById('seccionConfiguracion').style.display = 'none';
   const secReportes = document.getElementById('seccionReportes');
   if (secReportes) secReportes.style.display = 'none';
-  
+  const secEval = document.getElementById('seccionMiEvaluacion');
+  if (secEval) secEval.style.display = 'none';
+
   // Mostrar menú principal
   document.getElementById('menuMaterias').style.display = 'grid';
   document.getElementById('btnVolverMenu').style.display = 'none';
