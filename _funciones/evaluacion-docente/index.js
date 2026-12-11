@@ -11,7 +11,7 @@
 //       { estado: 'ok', nombre, ciclo, pares: [{ clave, profesor, materia }] }
 //
 //   { accion: 'enviar', matricula, email, version, evaluaciones: [
-//       { clave, respuestas: [21 números 0–5], comentario } ] }
+//       { clave, respuestas: [24 números 0–5], comentario } ] }
 //     → guarda las respuestas SIN ningún dato del alumno y, aparte, una marca
 //       de "ya evaluó" que NO apunta a las respuestas.
 //
@@ -24,7 +24,7 @@
 //       Apagado salvo config/evaluacionDocente.resultadosAlumnos === true.
 //       { estado: 'ok', min, carrera: Resumen, profesores: [{ nombre, ...Resumen }] }
 //
-//   Resumen = { alumnos, suma[21], cuenta[21] }  (sumas por pregunta, sin N/A)
+//   Resumen = { alumnos, suma[24], cuenta[24] }  (sumas por pregunta, sin N/A)
 //           | { alumnos, pocas: true }           (menos de "min" alumnos: no se muestra)
 //   Nunca se devuelven comentarios, materias, grupos ni respuestas individuales.
 //
@@ -60,8 +60,8 @@ const ORIGENES_PERMITIDOS = [
 
 // ── Ajustes ──
 const VENTANA_ABIERTA = true;      // más adelante: abrir/cerrar por fechas
-const VERSION_INSTRUMENTO = 1;     // subir si cambian las preguntas (los datos viejos siguen distinguibles)
-const NUM_PREGUNTAS = 21;
+const VERSION_INSTRUMENTO = 2;     // subir si cambian las preguntas (los datos viejos siguen distinguibles). v2 = 2026-12-11
+const NUM_PREGUNTAS = 24;            // igual que evaluacion/preguntas.js
 const MAX_COMENTARIO = 600;
 
 functions.http('evaluacionDocente', async (req, res) => {
@@ -234,7 +234,7 @@ functions.http('evaluacionDocente', async (req, res) => {
 // evaluaciones cada vez: hay un documento de RESUMEN por profesor y otro por carrera
 // que se actualizan al enviar cada evaluación (en el mismo lote). Ver = 1 lectura.
 //   resumenesProfesor/{profesorId}_v{VERSION}
-//     { construido, porCiclo: { "ciclo|carreraId": { suma:{q0..q20}, cuenta:{q0..q20} } },
+//     { construido, porCiclo: { "ciclo|carreraId": { suma:{q0..q23}, cuenta:{q0..q23} } },
 //       conteos: { "ciclo|carreraId|grupo|materiaId": respuestas } }
 //   resumenesCarrera/{carreraId}_v{VERSION}
 //     { construido, porProfesor: { profesorId: { nombre, suma, cuenta } },

@@ -89,7 +89,7 @@ async function llamarVentanilla(cuerpo) {
 }
 
 // ── Borrador local ──
-const claveBorrador = () => `evalDocente_${estado.ciclo}_${estado.matricula}`;
+const claveBorrador = () => `evalDocente_v${INSTRUMENTO.version}_${estado.ciclo}_${estado.matricula}`;
 const TTL_BORRADOR = DIAS_BORRADOR * 24 * 60 * 60 * 1000;
 
 function limpiarBorradoresViejos() {
@@ -367,9 +367,9 @@ function pantallaIntro() {
       <h2>Cómo contestar</h2>
       <div class="escala escala-muestra">${muestra}<span class="op op-na op-muestra" data-v="0">N/A</span></div>
       <ul class="claves">
-        <li><b class="c1">1</b> = Totalmente en desacuerdo</li>
-        <li><b class="c5">5</b> = Totalmente de acuerdo</li>
-        <li><b>N/A</b> = No aplica <span class="suave">(si esa situación nunca ocurrió)</span></li>
+        <li><b class="c1">1</b> = ${esc(INSTRUMENTO.escala[0].texto)}</li>
+        <li><b class="c5">5</b> = ${esc(INSTRUMENTO.escala[4].texto)}</li>
+        <li><b>N/A</b> = No aplica <span class="suave">(si no corresponde a tu materia; por ejemplo, no hubo proyectos)</span></li>
       </ul>
       <div class="nota-guardado">
         <div><strong>Tu avance se guarda en este celular.</strong>
@@ -415,7 +415,7 @@ function pantallaPregunta(i) {
     const v = estado.resp[p.clave][i];
     const botones = [1, 2, 3, 4, 5, 0].map(n =>
       `<button type="button" class="op ${n === 0 ? 'op-na' : ''} ${v === n ? 'sel' : ''}" data-v="${n}"
-        aria-label="${n === 0 ? 'No aplica' : n + ' de 5'}" aria-pressed="${v === n}">${n === 0 ? 'N/A' : n}</button>`
+        aria-label="${n === 0 ? 'No aplica' : n + ', ' + INSTRUMENTO.escala[n - 1].texto}" aria-pressed="${v === n}">${n === 0 ? 'N/A' : n}</button>`
     ).join('');
     return `
       <div class="par ${v !== null ? 'contestado' : ''}" data-clave="${esc(p.clave)}">
@@ -431,7 +431,7 @@ function pantallaPregunta(i) {
     <div class="pregunta-fija" id="preguntaFija">
       <p class="pregunta-num">${ico(INSTRUMENTO.dimensiones[q.di].icono)} Pregunta ${i + 1}</p>
       <p class="pregunta-texto">${esc(q.texto)}</p>
-      <div class="leyenda"><span>1 = Totalmente en desacuerdo</span><span>5 = Totalmente de acuerdo</span></div>
+      <div class="leyenda"><span>1 = ${esc(INSTRUMENTO.escala[0].texto)}</span><span>5 = ${esc(INSTRUMENTO.escala[4].texto)}</span></div>
     </div>
     <div id="pares">${tarjetas}</div>
   `;

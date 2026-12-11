@@ -1,7 +1,7 @@
 // Vigía — herramienta de mantenimiento puntual
 //
-// Menú con 2 tareas: (1) rehacer resúmenes de la evaluación docente; (2) borrar la carrera de
-// PRUEBA MAT con todo lo que cuelga de ella.
+// Menú con 3 tareas: (1) rehacer resúmenes de la evaluación docente; (2) borrar la carrera de
+// PRUEBA MAT con todo lo que cuelga de ella; (3) reiniciar la evaluación docente (solo eso).
 // Paso 1 (analizar): no borra nada, muestra conteos y la lista de alumnos/profesores.
 // Paso 2 (borrar): solo si el usuario escribe BORRAR.
 // Requiere la cuenta superadmin (las reglas de Firestore solo la dejan borrar todo).
@@ -12,12 +12,76 @@ function accionVigia() {
     '1. Rehacer resúmenes de la evaluación docente\n' +
     '   (después de borrar evaluaciones a mano; no borra ninguna evaluación)\n\n' +
     '2. Borrar la carrera de prueba MAT con todo lo suyo\n' +
-    '   (primero muestra un análisis, no borra nada sin confirmar)'
+    '   (primero muestra un análisis, no borra nada sin confirmar)\n\n' +
+    '3. REINICIAR la evaluación docente: borra TODAS las evaluaciones\n' +
+    '   (respuestas, marcas de "ya evaluó" y resúmenes; nada más)'
   );
   if (op === null) return;
   if (op.trim() === '1') return vigiaRehacerResumenes();
   if (op.trim() === '2') return vigiaBorrarCarrerasPrueba();
+  if (op.trim() === '3') return vigiaReiniciarEvaluacion();
   alert('Opción no válida.');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reiniciar la evaluación docente (antes de arrancar de verdad)
+// ─────────────────────────────────────────────────────────────────────────────
+// Borra SOLO estas 4 colecciones. No toca alumnos, profesores, calificaciones,
+// config/evaluacionDocente ni nada más. Los alumnos pueden volver a evaluar.
+const _VG_COLS_EVALUACION = ['evaluacionesDocentes', 'evaluacionesHechas', 'resumenesProfesor', 'resumenesCarrera'];
+
+async function vigiaReiniciarEvaluacion() {
+  _vgMostrar('<p>Contando evaluaciones… (no se borra nada)</p>');
+  try {
+    const snaps = await Promise.all(_VG_COLS_EVALUACION.map(c => db.collection(c).get()));
+    const refs = snaps.flatMap(s => s.docs.map(d => d.ref));
+    const filas = _VG_COLS_EVALUACION.map((c, i) =>
+      `<tr><td>${c}</td><td style="text-align:right">${snaps[i].size}</td></tr>`).join('');
+    _vgMostrar(`
+      <h3 style="margin-top:0">Reiniciar la evaluación docente</h3>
+      <table style="border-collapse:collapse;width:100%;margin-bottom:12px" border="1" cellpadding="4">
+        <tr style="background:#eee"><th style="text-align:left">Colección</th><th>Documentos</th></tr>
+        ${filas}
+        <tr style="background:#eee"><td><b>Total</b></td><td style="text-align:right"><b>${refs.length}</b></td></tr>
+      </table>
+      <p>Se borran <b>todas</b> las respuestas de la evaluación docente y las marcas de "ya evaluó"
+      (los alumnos podrán volver a evaluar). <b>No</b> se toca nada más: alumnos, profesores,
+      calificaciones y ajustes quedan igual.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+        <button onclick="_vgCerrar()" style="padding:8px 16px">Cancelar</button>
+        <button id="vgBtnReiniciar" ${refs.length ? '' : 'disabled'} style="padding:8px 16px;background:#b71c1c;color:#fff;border:none;border-radius:4px">Borrar ${refs.length} documentos</button>
+      </div>`);
+    if (!refs.length) return;
+    document.getElementById('vgBtnReiniciar').onclick = async (ev) => {
+      if (prompt(`Se borrarán ${refs.length} documentos de la evaluación docente para siempre.\nPara confirmar escribe BORRAR`) !== 'BORRAR') {
+        alert('Cancelado. No se borró nada.');
+        return;
+      }
+      const btn = ev.target;
+      btn.disabled = true;
+      let hechos = 0;
+      try {
+        for (let i = 0; i < refs.length; i += 400) {
+          const batch = db.batch();
+          refs.slice(i, i + 400).forEach(r => batch.delete(r));
+          await batch.commit();
+          hechos += Math.min(400, refs.length - i);
+          btn.textContent = `Borrando… ${hechos}/${refs.length}`;
+        }
+        _vgMostrar(`<p><b>Listo.</b> La evaluación docente quedó en cero (${refs.length} documentos borrados).</p>
+          <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+      } catch (e) {
+        console.error(e);
+        _vgMostrar(`<p style="color:#b00">Error después de borrar ${hechos} de ${refs.length}: ${_vgEsc(e.message)}</p>
+          <p>Vuelve a correr esta opción para terminar.</p>
+          <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+      }
+    };
+  } catch (e) {
+    console.error(e);
+    _vgMostrar(`<p style="color:#b00">Error: ${_vgEsc(e.message)}</p>
+      <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

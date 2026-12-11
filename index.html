@@ -98,19 +98,19 @@
     </a>
 
     <!-- TARJETA EVALUACIÓN DOCENTE (debajo de la Gaceta; verde que contrasta con su morado)
-         DESACTIVADA ("Próximamente") hasta publicar la ventanilla evaluacion-docente.
-         Para activarla, cambiar el <div> por:
-           <a href="evaluacion/" class="tarjeta-evalua" onclick="prepararEvaluacion()"> ... </a>
-         con título "Evaluación Docente", texto "Anónimo · toma pocos minutos" y la flecha ›. -->
-    <div class="tarjeta-evalua proximamente" aria-disabled="true">
+         EN ESPERA DE AUTORIZACIÓN: por ahora lleva a la misma página (https://ilbcontrol.mx).
+         PARA ACTIVARLA cambiar SOLO el href de la siguiente línea:
+             href="https://ilbcontrol.mx"   →   href="evaluacion/"                         -->
+    <a href="https://ilbcontrol.mx" class="tarjeta-evalua" onclick="prepararEvaluacion()">
       <span class="tarjeta-evalua-icono">
         <img src="sice/assets/index/icono-evalua.webp" alt="" width="78" height="78">
       </span>
       <span class="tarjeta-evalua-texto">
-        <strong>Próximamente</strong>
-        <small>Evaluación Docente</small>
+        <strong>Evaluación Docente</strong>
+        <small>Anónimo · toma pocos minutos</small>
       </span>
-    </div>
+      <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
+    </a>
   </div>
 
   <!-- Firebase SDK -->

@@ -1,83 +1,88 @@
-// Instrumento de evaluación docente — versión 1 (21 preguntas, 4 dimensiones)
+// Instrumento de evaluación docente — versión 2 (24 preguntas, 4 áreas)
+// Base: encuesta propuesta por la academia (P), con preguntas de la versión 1 (A)
+// y dos nuevas (reglas de IA; explicar sin leer/dictar). Aprobada por el usuario 2026-12-11.
 // Si se cambian, quitan o reordenan preguntas: subir "version" aquí Y
 // VERSION_INSTRUMENTO / NUM_PREGUNTAS en _funciones/evaluacion-docente/index.js.
+// (Las respuestas de otra versión quedan separadas: no se mezclan en los promedios.)
 
 const INSTRUMENTO = {
-  version: 1,
+  version: 2,
+  // Frecuencia: 5 = lo mejor. 0 = "No aplica" (se guarda como 0 y no cuenta en promedios)
   escala: [
-    { valor: 1, texto: 'Totalmente en desacuerdo' },
-    { valor: 2, texto: 'En desacuerdo' },
-    { valor: 3, texto: 'Ni de acuerdo ni en desacuerdo' },
-    { valor: 4, texto: 'De acuerdo' },
-    { valor: 5, texto: 'Totalmente de acuerdo' }
+    { valor: 1, texto: 'Nunca' },
+    { valor: 2, texto: 'Casi nunca' },
+    { valor: 3, texto: 'A veces' },
+    { valor: 4, texto: 'Casi siempre' },
+    { valor: 5, texto: 'Siempre' }
   ],
-  // icono: nombre de un dibujo de ICONOS en evaluacion.js
-  // 0 = "No aplica" (se guarda como 0 y se excluye de los promedios)
+  // icono: nombre de un dibujo de ICONOS en evaluacion.js (se anima en la pantalla de cada área)
   dimensiones: [
     {
-      nombre: 'Responsabilidad',
+      nombre: 'Responsabilidad y organización',
       icono: 'reloj',
-      descripcion: 'Puntualidad, asistencia y claridad sobre el programa.',
+      descripcion: 'Puntualidad, asistencia y orden en el curso.',
       preguntas: [
-        'El docente cumplió con el horario de clase establecido (inicio y finalización).',
-        'El docente asistió a todas las clases planificadas en el calendario académico.',
-        'El docente presentó en tiempo y forma los resultados de las calificaciones de evaluaciones parciales y/o finales.',
-        'El docente informó con claridad sobre el programa de la asignatura.',
-        'El docente comunicó con claridad los criterios y forma de evaluación al inicio del periodo académico.',
-        'El docente desarrolló todo el contenido descrito en el programa de su asignatura.'
+        'Cumple con el horario de clase (inicio y finalización) y asiste a sus clases.',          // 1  A1+A2
+        'Planifica su tiempo de clase de forma eficaz.',                                           // 2  P7
+        'Lee, revisa y califica los trabajos y tareas, tanto físicos como digitales.',             // 3  P3
+        'Informa desde el primer ordinario los alcances y tipo de proyecto que se realizará.'      // 4  P17
       ]
     },
     {
-      nombre: 'Didáctica',
+      nombre: 'Enseñanza',
       icono: 'libro',
-      descripcion: 'Cómo explica, qué herramientas usa y cómo resuelve dudas.',
+      descripcion: 'Cómo explica, qué sabe y qué herramientas usa.',
       preguntas: [
-        'El docente utilizó tecnologías de la información adecuadas en clase (celular, aula virtual, sitios web, hojas de cálculo y similares).',
-        'El docente respondió a las consultas con paciencia y en todas las ocasiones que necesité.',
-        'El docente respondió con claridad y precisión a las consultas realizadas.',
-        'El docente desarrolló los contenidos de la asignatura de manera equilibrada (teoría y práctica).',
-        'El docente demostró conocimiento cabal de la asignatura.',
-        'El docente explicó con claridad los contenidos usando ejemplos concretos y destacando temas importantes.',
-        'El docente utilizó metodologías pertinentes que facilitaron el aprendizaje.'
+        'Se mantiene actualizado a nivel técnico.',                                                // 5  P4
+        'Transmite el conocimiento con claridad y de manera didáctica, explicando el porqué o la finalidad del tema.', // 6 P5
+        'Propone nuevas formas de trabajo para mejorar su enseñanza.',                             // 7  P8
+        'Muestra la aplicación práctica del tema en la vida cotidiana o en algún empleo.',         // 8  P9
+        'Te enseña a razonar y analizar dentro y fuera del contexto académico.',                   // 9  P12
+        'Responde a tus dudas con paciencia, todas las veces que lo necesitas.',                   // 10 A8
+        'Explica los temas con sus propias palabras, sin limitarse a leer o dictar.',              // 11 nueva
+        'Hace uso de herramientas tecnológicas.',                                                  // 12 P2
+        'Explica cuándo se permite usar inteligencia artificial en tareas y trabajos, y cómo usarla de forma responsable.' // 13 nueva (IA)
       ]
     },
     {
-      nombre: 'Evaluación',
+      nombre: 'Prácticas, evaluación y proyectos',
       icono: 'examen',
-      descripcion: 'Exámenes justos y retroalimentación.',
+      descripcion: 'Prácticas, exámenes y acompañamiento en proyectos.',
       preguntas: [
-        'El nivel de las evaluaciones se ajusta de forma coherente al desarrollo de las clases.',
-        'El tiempo asignado para las evaluaciones parciales y finales fue coherente con el nivel de exigencia del examen.',
-        'Los resultados de las evaluaciones parciales fueron utilizados para retroalimentar temas de bajo rendimiento.'
+        'Solicita prácticas congruentes con lo que explicó en clase.',                             // 14 P16
+        'El nivel de los exámenes corresponde a lo visto en clase.',                               // 15 A14
+        'Usa los resultados de los parciales para repasar los temas de bajo rendimiento.',         // 16 A16
+        'Le da seguimiento de principio a fin a los proyectos asignados y te apoya.',              // 17 P18
+        'Durante la exposición de proyectos y tareas muestra compromiso con el grupo.'             // 18 P20
       ]
     },
     {
-      nombre: 'Promoción del Aprendizaje',
+      nombre: 'Motivación y ambiente',
       icono: 'foco',
-      descripcion: 'Participación, respeto e interés por la materia.',
+      descripcion: 'Interés por aprender, participación y respeto.',
       preguntas: [
-        'El docente propició la participación de los estudiantes en clase (lluvia de ideas, preguntas, planteamiento de casos).',
-        'El docente promovió el respeto, la armonía y la disciplina entre compañeros.',
-        'El docente recibió con apertura la opinión de los estudiantes en relación con el aprendizaje propuesto en clase.',
-        'El docente promovió el interés por la asignatura.',
-        'El docente mantuvo una actitud respetuosa hacia los estudiantes.'
+        'Participa con el grupo cuando la situación lo requiere.',                                 // 19 P1
+        'Pide actividades que fomentan tu interés en el área de estudio.',                         // 20 P6
+        'Provoca y motiva tu deseo de aprender.',                                                  // 21 P10
+        'Hace interesante y dinámica la asignatura.',                                              // 22 P11
+        'Recibe con apertura la opinión de los estudiantes.',                                      // 23 A19
+        'Mantiene una actitud respetuosa hacia los estudiantes.'                                   // 24 A21
       ]
     }
   ],
 
-  // Ejes para la gráfica de radar del panel del coordinador (fase 2).
+  // Ejes de la gráfica de radar (coordinador, profesor, alumno).
   // Solo agrupa preguntas para mostrar resultados: NO cambia el cuestionario ni
-  // los datos guardados (las 21 respuestas se guardan completas), así que se
-  // puede reagrupar cuando se quiera sin subir "version".
-  // Números = posición de la pregunta (1–21, en el orden de arriba).
+  // los datos guardados, así que se puede reagrupar sin subir "version".
+  // Números = posición de la pregunta (1–24, en el orden de arriba).
   ejesRadar: [
-    { nombre: 'Puntualidad y asistencia', preguntas: [1, 2] },
-    { nombre: 'Claridad del programa',    preguntas: [4, 5, 6] },
-    { nombre: 'Dominio y explicación',    preguntas: [11, 12] },
-    { nombre: 'Métodos y recursos',       preguntas: [7, 10, 13] },
-    { nombre: 'Atención a dudas',         preguntas: [8, 9] },
-    { nombre: 'Evaluación justa',         preguntas: [3, 14, 15, 16] },
-    { nombre: 'Participación e interés',  preguntas: [17, 20] },
-    { nombre: 'Respeto y apertura',       preguntas: [18, 19, 21] }
+    { nombre: 'Puntualidad y organización', preguntas: [1, 2] },
+    { nombre: 'Claridad al explicar',       preguntas: [6, 10, 11] },
+    { nombre: 'Dominio y aplicación',       preguntas: [5, 7, 8, 9] },
+    { nombre: 'Tecnología e IA',            preguntas: [12, 13] },
+    { nombre: 'Prácticas y evaluación',     preguntas: [3, 14, 15, 16] },
+    { nombre: 'Proyectos',                  preguntas: [4, 17, 18] },
+    { nombre: 'Motivación',                 preguntas: [19, 20, 21, 22] },
+    { nombre: 'Trato y apertura',           preguntas: [23, 24] }
   ]
 };
