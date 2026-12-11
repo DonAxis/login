@@ -9,7 +9,10 @@
 // =============================================================================
 
 const URL_EVALUACION_DOCENTE = 'https://evaluacion-docente-1094486519116.northamerica-south1.run.app';
-let _evpDatos = null; // en memoria durante la sesión
+// Una sola consulta por carga de página: volver a abrir la sección usa lo que ya está
+// en memoria (cada consulta lee todas las evaluaciones del profesor). Sin botón
+// "Actualizar"; solo "Reintentar" si falló. Recargar la página vuelve a consultar.
+let _evpDatos = null;
 
 function _evpMostrarSeccion() {
   ['menuMaterias', 'seccionMaterias', 'seccionCalificaciones', 'seccionConfiguracion', 'seccionReportes']
@@ -22,6 +25,16 @@ function _evpMostrarSeccion() {
 async function verMiEvaluacion(forzar = false) {
   _evpMostrarSeccion();
   evrEstilos();
+  if (!document.getElementById('evpEstilos')) {
+    const st = document.createElement('style');
+    st.id = 'evpEstilos';
+    // Monitor: General y Periodo actual lado a lado; celular: uno debajo del otro
+    st.textContent = `@media (min-width: 900px) {
+      .evp-par { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+      .evp-par .evr-caja { margin-bottom:0; }
+    }`;
+    document.head.appendChild(st);
+  }
   const cont = document.getElementById('contenidoMiEvaluacion');
   if (_evpDatos && !forzar) return _evpPintar(cont, _evpDatos);
 
@@ -58,7 +71,8 @@ function _evpPintar(cont, d) {
       Solo se muestran promedios, sin nombres de alumnos.</p>
     ${sinNada
       ? '<div class="evr-caja" style="text-align:center;color:#888">Aún no tienes evaluaciones.</div>'
-      : evrBloque('Periodo actual', ciclos ? `Ciclo ${ciclos} · ${d.actual.alumnos} alumnos` : 'Sin evaluaciones en el ciclo actual', d.actual, d.min) +
-        evrBloque('General', `Todos tus ciclos y carreras · ${d.general.alumnos} alumnos`, d.general, d.min)}
-    <div style="text-align:center"><button class="evr-btn" onclick="verMiEvaluacion(true)">Actualizar</button></div>`;
+      : `<div class="evp-par">
+          ${evrBloque('General', `Todos tus ciclos y carreras · ${d.general.alumnos} alumnos`, d.general, d.min)}
+          ${evrBloque('Periodo actual', ciclos ? `Ciclo ${ciclos} · ${d.actual.alumnos} alumnos` : 'Sin evaluaciones en el ciclo actual', d.actual, d.min)}
+        </div>`}`;
 }

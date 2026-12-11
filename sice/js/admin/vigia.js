@@ -1,12 +1,67 @@
 // Vigía — herramienta de mantenimiento puntual
 //
-// Tarea activa (2026-12-09): borrar carreras de PRUEBA con todo lo que cuelga de ellas.
+// Menú con 2 tareas: (1) rehacer resúmenes de la evaluación docente; (2) borrar la carrera de
+// PRUEBA MAT con todo lo que cuelga de ella.
 // Paso 1 (analizar): no borra nada, muestra conteos y la lista de alumnos/profesores.
 // Paso 2 (borrar): solo si el usuario escribe BORRAR.
 // Requiere la cuenta superadmin (las reglas de Firestore solo la dejan borrar todo).
 
 function accionVigia() {
-  vigiaBorrarCarrerasPrueba();
+  const op = prompt(
+    'VIGÍA — elige una tarea (escribe el número):\n\n' +
+    '1. Rehacer resúmenes de la evaluación docente\n' +
+    '   (después de borrar evaluaciones a mano; no borra ninguna evaluación)\n\n' +
+    '2. Borrar la carrera de prueba MAT con todo lo suyo\n' +
+    '   (primero muestra un análisis, no borra nada sin confirmar)'
+  );
+  if (op === null) return;
+  if (op.trim() === '1') return vigiaRehacerResumenes();
+  if (op.trim() === '2') return vigiaBorrarCarrerasPrueba();
+  alert('Opción no válida.');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Rehacer resúmenes de la evaluación docente
+// ─────────────────────────────────────────────────────────────────────────────
+// La ventanilla evaluacion-docente guarda resúmenes (resumenesProfesor, resumenesCarrera)
+// para mostrar resultados rápido. Si se borran evaluaciones a mano, los resúmenes
+// quedan desfasados. Borrarlos es seguro: la ventanilla los vuelve a armar desde
+// evaluacionesDocentes la próxima vez que alguien consulte resultados.
+async function vigiaRehacerResumenes() {
+  _vgMostrar('<p>Buscando resúmenes…</p>');
+  try {
+    const snaps = await Promise.all(['resumenesProfesor', 'resumenesCarrera'].map(c => db.collection(c).get()));
+    const refs = snaps.flatMap(s => s.docs.map(d => d.ref));
+    if (!refs.length) {
+      _vgMostrar(`<p>No hay resúmenes guardados. No hay nada que rehacer.</p>
+        <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+      return;
+    }
+    _vgMostrar(`
+      <h3 style="margin-top:0">Rehacer resúmenes de la evaluación docente</h3>
+      <p>Se encontraron <b>${snaps[0].size}</b> resúmenes de profesor y <b>${snaps[1].size}</b> de carrera.</p>
+      <p>Se borrarán <b>solo los resúmenes</b>. Las evaluaciones de los alumnos NO se tocan, y
+      cada resumen se vuelve a armar solo la próxima vez que alguien vea resultados.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+        <button onclick="_vgCerrar()" style="padding:8px 16px">Cancelar</button>
+        <button id="vgBtnResumenes" style="padding:8px 16px;background:#1b5e20;color:#fff;border:none;border-radius:4px">Rehacer resúmenes</button>
+      </div>`);
+    document.getElementById('vgBtnResumenes').onclick = async (ev) => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Borrando…';
+      for (let i = 0; i < refs.length; i += 400) {
+        const batch = db.batch();
+        refs.slice(i, i + 400).forEach(r => batch.delete(r));
+        await batch.commit();
+      }
+      _vgMostrar(`<p><b>Listo.</b> Se borraron ${refs.length} resúmenes; se rehacen solos al consultar resultados.</p>
+        <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+    };
+  } catch (e) {
+    console.error(e);
+    _vgMostrar(`<p style="color:#b00">Error: ${_vgEsc(e.message)}</p>
+      <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -102,6 +157,18 @@ async function _vgAnalizar(elegidas) {
       const marcas = await db.collection('evaluacionesHechas')
         .where(FP, '>=', id + '_').where(FP, '<', id + '_').get();
       agregar('evaluacionesHechas', marcas.docs);
+    }
+  }
+
+  // 4b. Resúmenes de la evaluación docente (la ventanilla los rehace solos desde lo que quede)
+  const evalsCarrera = await _vgPorCampo('evaluacionesDocentes', 'carreraId', ids);
+  const profsEvaluados = [...new Set(evalsCarrera.map(d => d.data().profesorId).filter(Boolean))];
+  for (const col of ['resumenesProfesor', 'resumenesCarrera']) {
+    const claves = col === 'resumenesProfesor' ? profsEvaluados : ids;
+    for (const id of claves) {
+      const FP = firebase.firestore.FieldPath.documentId();
+      const snap = await db.collection(col).where(FP, '>=', id + '_v').where(FP, '<', id + '_w').get();
+      agregar(col, snap.docs);
     }
   }
 

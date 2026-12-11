@@ -180,6 +180,7 @@ functions.http('evaluacionDocente', async (req, res) => {
       // La marca va primero: si ya existe, el lote completo falla y no se guarda nada
       lote.create(marcaRef, { ciclo, carreraId: a.carreraId || null, fecha });
 
+      const guardadas = [];
       for (const p of pares) {
         const ev = porClave.get(p.clave);
         const respuestas = ev.respuestas;
@@ -189,7 +190,7 @@ functions.http('evaluacionDocente', async (req, res) => {
         }
         const comentario = String(ev.comentario || '').trim().slice(0, MAX_COMENTARIO);
 
-        lote.set(db.collection('evaluacionesDocentes').doc(), {
+        const evaluacion = {
           version: VERSION_INSTRUMENTO,
           ciclo,
           carreraId: p.carreraId,
@@ -201,8 +202,12 @@ functions.http('evaluacionDocente', async (req, res) => {
           respuestas,               // 1–5 = escala Likert, 0 = "No aplica"
           comentario: comentario || null,
           fecha
-        });
+        };
+        lote.set(db.collection('evaluacionesDocentes').doc(), evaluacion);
+        guardadas.push(evaluacion);
       }
+      // Resúmenes para ver resultados rápido (mismo lote: o se guarda todo o nada)
+      agregarIncrementos(lote, guardadas);
 
       try {
         await lote.commit();
@@ -224,6 +229,24 @@ functions.http('evaluacionDocente', async (req, res) => {
 });
 
 // ── Resultados ya calculados (profesor y alumnos) ──
+//
+// Para que ver resultados tarde lo mismo aunque pasen años, NO se leen todas las
+// evaluaciones cada vez: hay un documento de RESUMEN por profesor y otro por carrera
+// que se actualizan al enviar cada evaluación (en el mismo lote). Ver = 1 lectura.
+//   resumenesProfesor/{profesorId}_v{VERSION}
+//     { construido, porCiclo: { "ciclo|carreraId": { suma:{q0..q20}, cuenta:{q0..q20} } },
+//       conteos: { "ciclo|carreraId|grupo|materiaId": respuestas } }
+//   resumenesCarrera/{carreraId}_v{VERSION}
+//     { construido, porProfesor: { profesorId: { nombre, suma, cuenta } },
+//       conteos: { "profesorId|ciclo|grupo|materiaId": respuestas } }
+// Si un resumen no existe o no está "construido" (datos anteriores, o se borró a
+// propósito), se arma una vez desde evaluacionesDocentes y se guarda.
+// Las evaluaciones originales siguen completas: el resumen se puede borrar y se rehace.
+// Nadie lee estas colecciones salvo esta función (reglas: solo superadmin).
+
+const INC = n => admin.firestore.FieldValue.increment(n);
+const refResProf = id => db.collection('resumenesProfesor').doc(`${id}_v${VERSION_INSTRUMENTO}`);
+const refResCarr = id => db.collection('resumenesCarrera').doc(`${id}_v${VERSION_INSTRUMENTO}`);
 
 async function leerAjustes() {
   const doc = await db.collection('config').doc('evaluacionDocente').get();
@@ -237,75 +260,158 @@ function docsValidos(snap) {
     d.version === VERSION_INSTRUMENTO && Array.isArray(d.respuestas) && d.respuestas.length === NUM_PREGUNTAS);
 }
 
+// Suma las respuestas 1–5 de una evaluación en { suma:{qi}, cuenta:{qi} } (N/A no cuenta).
+// "op" decide si se guardan números o incrementos de Firestore.
+function acumular(destino, respuestas, op = (actual, n) => (actual || 0) + n) {
+  destino.suma = destino.suma || {};
+  destino.cuenta = destino.cuenta || {};
+  respuestas.forEach((r, i) => {
+    if (r >= 1 && r <= 5) {
+      destino.suma['q' + i] = op(destino.suma['q' + i], r);
+      destino.cuenta['q' + i] = op(destino.cuenta['q' + i], 1);
+    }
+  });
+  return destino;
+}
+
+// Al enviar: incrementos para los resúmenes (un solo set por documento)
+function agregarIncrementos(lote, evaluaciones) {
+  const porProf = new Map(), porCarr = new Map();
+  for (const e of evaluaciones) {
+    if (!porProf.has(e.profesorId)) porProf.set(e.profesorId, { porCiclo: {}, conteos: {} });
+    const rp = porProf.get(e.profesorId);
+    const kc = `${e.ciclo}|${e.carreraId || ''}`;
+    rp.porCiclo[kc] = acumular(rp.porCiclo[kc] || {}, e.respuestas);
+    const kn = `${kc}|${e.codigoGrupo || ''}|${e.materiaId}`;
+    rp.conteos[kn] = (rp.conteos[kn] || 0) + 1;
+
+    if (!e.carreraId) continue;
+    if (!porCarr.has(e.carreraId)) porCarr.set(e.carreraId, { porProfesor: {}, conteos: {} });
+    const rc = porCarr.get(e.carreraId);
+    const pp = rc.porProfesor[e.profesorId] || { nombre: e.profesorNombre || 'Profesor' };
+    rc.porProfesor[e.profesorId] = acumular(pp, e.respuestas);
+    const kcn = `${e.profesorId}|${e.ciclo}|${e.codigoGrupo || ''}|${e.materiaId}`;
+    rc.conteos[kcn] = (rc.conteos[kcn] || 0) + 1;
+  }
+  const aInc = obj => {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) out[k] = typeof v === 'number' ? INC(v) : (typeof v === 'object' ? aInc(v) : v);
+    return out;
+  };
+  porProf.forEach((r, id) => lote.set(refResProf(id), { porCiclo: aInc(r.porCiclo), conteos: aInc(r.conteos) }, { merge: true }));
+  porCarr.forEach((r, id) => lote.set(refResCarr(id), { porProfesor: aInc(r.porProfesor), conteos: aInc(r.conteos) }, { merge: true }));
+}
+
+// Lee un resumen; si falta, lo arma desde las evaluaciones (en transacción, para no
+// pisar una evaluación que llegue al mismo tiempo)
+async function leerResumen(ref, consulta, construir) {
+  const doc = await ref.get();
+  if (doc.exists && doc.data().construido === true) return doc.data();
+  return db.runTransaction(async tx => {
+    const otra = await tx.get(ref);
+    if (otra.exists && otra.data().construido === true) return otra.data();
+    const datos = construir(docsValidos(await tx.get(consulta)));
+    datos.construido = true;
+    tx.set(ref, datos);
+    return datos;
+  });
+}
+
+function construirProfesor(docs) {
+  const r = { porCiclo: {}, conteos: {} };
+  docs.forEach(d => {
+    const kc = `${d.ciclo}|${d.carreraId || ''}`;
+    r.porCiclo[kc] = acumular(r.porCiclo[kc] || {}, d.respuestas);
+    const kn = `${kc}|${d.codigoGrupo || ''}|${d.materiaId}`;
+    r.conteos[kn] = (r.conteos[kn] || 0) + 1;
+  });
+  return r;
+}
+
+function construirCarrera(docs) {
+  const r = { porProfesor: {}, conteos: {} };
+  docs.forEach(d => {
+    const pp = r.porProfesor[d.profesorId] || { nombre: d.profesorNombre || 'Profesor' };
+    r.porProfesor[d.profesorId] = acumular(pp, d.respuestas);
+    const k = `${d.profesorId}|${d.ciclo}|${d.codigoGrupo || ''}|${d.materiaId}`;
+    r.conteos[k] = (r.conteos[k] || 0) + 1;
+  });
+  return r;
+}
+
 // Alumnos distintos estimados: en cada ciclo+grupo, la materia con más respuestas
 // (un alumno evalúa todas sus materias); luego se suma. Igual que el panel del coordinador.
-function contarAlumnos(docs) {
+// entradas: [{ grupo: 'ciclo|grupo', materia, n }]
+function contarAlumnos(entradas) {
   const porGrupo = new Map();
-  docs.forEach(d => {
-    const g = `${d.ciclo || ''}|${d.codigoGrupo || ''}`;
-    if (!porGrupo.has(g)) porGrupo.set(g, new Map());
-    const m = porGrupo.get(g);
-    m.set(d.materiaId, (m.get(d.materiaId) || 0) + 1);
+  entradas.forEach(e => {
+    if (!porGrupo.has(e.grupo)) porGrupo.set(e.grupo, new Map());
+    const m = porGrupo.get(e.grupo);
+    m.set(e.materia, (m.get(e.materia) || 0) + e.n);
   });
   let total = 0;
   porGrupo.forEach(m => { total += Math.max(...m.values()); });
   return total;
 }
 
-// Solo sumas por pregunta (sin N/A): con eso la página calcula áreas y radar.
-function resumen(docs, min) {
-  const alumnos = contarAlumnos(docs);
+// Junta varios { suma, cuenta } (mapas qi) en el formato que entiende la página
+function resumen(partes, alumnos, min) {
   if (alumnos < min) return { alumnos, pocas: true };
   const suma = Array(NUM_PREGUNTAS).fill(0), cuenta = Array(NUM_PREGUNTAS).fill(0);
-  docs.forEach(d => d.respuestas.forEach((r, i) => { if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } }));
+  partes.forEach(p => {
+    for (let i = 0; i < NUM_PREGUNTAS; i++) {
+      suma[i] += (p.suma && p.suma['q' + i]) || 0;
+      cuenta[i] += (p.cuenta && p.cuenta['q' + i]) || 0;
+    }
+  });
   return { alumnos, suma, cuenta };
 }
 
 async function resultadosProfesor(uid) {
-  const [ajustes, snap] = await Promise.all([
+  const [ajustes, r] = await Promise.all([
     leerAjustes(),
-    db.collection('evaluacionesDocentes').where('profesorId', '==', uid).get()
+    leerResumen(refResProf(uid), db.collection('evaluacionesDocentes').where('profesorId', '==', uid), construirProfesor)
   ]);
-  const docs = docsValidos(snap);
+  const claves = Object.keys(r.porCiclo || {});
+  const conteos = Object.entries(r.conteos || {}).map(([k, n]) => {
+    const [ciclo, carreraId, grupo, materia] = k.split('|');
+    return { ciclo, carreraId, grupo: `${ciclo}|${grupo}`, materia, n };
+  });
   // "Periodo actual" = el ciclo vigente de cada carrera donde lo evaluaron
-  const carreras = [...new Set(docs.map(d => d.carreraId).filter(Boolean))];
+  const carreras = [...new Set(claves.map(k => k.split('|')[1]).filter(Boolean))];
   const ciclos = await Promise.all(carreras.map(leerCiclo));
   const vigente = new Map(carreras.map((c, i) => [c, ciclos[i] && ciclos[i].ciclo]));
-  const actual = docs.filter(d => d.ciclo && vigente.get(d.carreraId) === d.ciclo);
+  const esActual = (ciclo, carreraId) => !!ciclo && vigente.get(carreraId) === ciclo;
+  const actuales = claves.filter(k => esActual(...k.split('|')));
   return {
     estado: 'ok',
     min: ajustes.min,
-    ciclos: [...new Set(actual.map(d => d.ciclo))].sort(),
-    general: resumen(docs, ajustes.min),
-    actual: resumen(actual, ajustes.min)
+    ciclos: [...new Set(actuales.map(k => k.split('|')[0]))].sort(),
+    general: resumen(claves.map(k => r.porCiclo[k]), contarAlumnos(conteos), ajustes.min),
+    actual: resumen(actuales.map(k => r.porCiclo[k]),
+      contarAlumnos(conteos.filter(c => esActual(c.ciclo, c.carreraId))), ajustes.min)
   };
 }
 
-// Memoria de la instancia: muchos alumnos de la misma carrera no vuelven a leer todo
-const _cacheCarrera = new Map(); // carreraId → { hasta, datos }
 async function resultadosCarrera(carreraId) {
   const ajustes = await leerAjustes();
   if (!ajustes.resultadosAlumnos) return { estado: 'resultados_cerrados' };
   if (!carreraId) return { estado: 'ok', min: ajustes.min, carrera: { alumnos: 0, pocas: true }, profesores: [] };
-  const guardado = _cacheCarrera.get(carreraId);
-  if (guardado && guardado.hasta > Date.now() && guardado.min === ajustes.min) return guardado.datos;
-
-  const docs = docsValidos(await db.collection('evaluacionesDocentes').where('carreraId', '==', carreraId).get());
-  const porProfesor = new Map();
-  docs.forEach(d => {
-    if (!porProfesor.has(d.profesorId)) porProfesor.set(d.profesorId, { nombre: d.profesorNombre || 'Profesor', docs: [] });
-    porProfesor.get(d.profesorId).docs.push(d);
+  const r = await leerResumen(refResCarr(carreraId),
+    db.collection('evaluacionesDocentes').where('carreraId', '==', carreraId), construirCarrera);
+  const conteos = Object.entries(r.conteos || {}).map(([k, n]) => {
+    const [prof, ciclo, grupo, materia] = k.split('|');
+    return { prof, grupo: `${ciclo}|${grupo}`, materia, n };
   });
-  const datos = {
+  const profes = Object.entries(r.porProfesor || {});
+  return {
     estado: 'ok',
     min: ajustes.min,
-    carrera: resumen(docs, ajustes.min),
-    profesores: [...porProfesor.values()]
-      .map(p => ({ nombre: p.nombre, ...resumen(p.docs, ajustes.min) }))
+    carrera: resumen(profes.map(([, p]) => p), contarAlumnos(conteos), ajustes.min),
+    profesores: profes
+      .map(([id, p]) => ({ nombre: p.nombre || 'Profesor', ...resumen([p], contarAlumnos(conteos.filter(c => c.prof === id)), ajustes.min) }))
       .sort((x, y) => x.nombre.localeCompare(y.nombre))
   };
-  _cacheCarrera.set(carreraId, { hasta: Date.now() + 10 * 60 * 1000, min: ajustes.min, datos });
-  return datos;
 }
 
 // ── Ciclo escolar vigente de la carrera (config/periodo_{carreraId}) ──
