@@ -21,12 +21,32 @@ const EVD_MIN_ALUMNOS = 1;
 let _evdCache = { carreraId: null, ciclo: null, docs: [], otrasVersiones: 0 };
 let _evdCiclo = null;
 
-// Ciclos recientes de la carrera (YYYY-N hacia atrás según periodosAnio), para el selector.
+// Ciclo vigente de la carrera, leído de config/periodo_{carreraId} (el MISMO dato que usa
+// la ventanilla al guardar cada evaluación) + periodosAnio de la carrera. 2 lecturas por
+// carrera y sesión. No se usa la variable global periodoActualCarrera: arranca en
+// '2026-1' por defecto y puede no corresponder a la carrera elegida.
+const _evdVigente = new Map(); // carreraId → { ciclo, porAnio }
+async function evdCicloVigente(carreraId) {
+  if (_evdVigente.has(carreraId)) return _evdVigente.get(carreraId);
+  const [cfg, car] = await Promise.all([
+    db.collection('config').doc(`periodo_${carreraId}`).get(),
+    db.collection('carreras').doc(carreraId).get()
+  ]);
+  const info = {
+    ciclo: cfg.exists && cfg.data().periodo ? String(cfg.data().periodo) : '',
+    porAnio: (car.exists && car.data().periodosAnio) || 2
+  };
+  _evdVigente.set(carreraId, info);
+  return info;
+}
+
+// Ciclos recientes (YYYY-N hacia atrás según periodosAnio), para el selector.
 function evdCiclosRecientes(cantidad = 12) {
-  const actual = (typeof periodoActualCarrera !== 'undefined') ? String(periodoActualCarrera || '') : '';
+  const info = _evdVigente.get(_evdCache.carreraId || (typeof usuarioActual !== 'undefined' && usuarioActual && usuarioActual.carreraId));
+  const actual = info ? info.ciclo : '';
   const m = actual.match(/^(\d{4})-(\d+)$/);
   if (!m) return actual ? [actual] : [];
-  const porAnio = (typeof carreraActualData !== 'undefined' && carreraActualData && carreraActualData.periodosAnio) || 2;
+  const porAnio = info.porAnio;
   let anio = +m[1], num = +m[2];
   const lista = [];
   for (let i = 0; i < cantidad; i++) {
@@ -67,11 +87,18 @@ async function cargarEvaluacionDocente(forzar = false, ciclo = null) {
     _evdCiclo = null;
     _evdPorProfesorCache.clear();
   }
-  if (forzar) _evdPorProfesorCache.clear();
+  if (forzar) { _evdPorProfesorCache.clear(); _evdVigente.delete(carreraId); } // Actualizar relee también el periodo
 
-  const recientes = evdCiclosRecientes();
-  const elegido = ciclo || _evdCiclo;
-  const objetivo = elegido || recientes[0];
+  let vigente;
+  try {
+    vigente = await evdCicloVigente(carreraId);
+  } catch (e) {
+    console.error('Evaluación docente (periodo):', e);
+    cont.innerHTML = '<div class="evd-vacio evd-error">No se pudo leer el periodo de la carrera. Intenta de nuevo.</div>';
+    return;
+  }
+  // Siempre abre en el ciclo vigente (aunque todavía no tenga evaluaciones)
+  const objetivo = ciclo || _evdCiclo || vigente.ciclo;
   if (!objetivo) {
     cont.innerHTML = '<div class="evd-vacio">Esta carrera no tiene periodo configurado.</div>';
     return;
@@ -80,14 +107,7 @@ async function cargarEvaluacionDocente(forzar = false, ciclo = null) {
   if (forzar || _evdCache.carreraId !== carreraId || _evdCache.ciclo !== objetivo) {
     cont.innerHTML = '<div class="evd-vacio">Cargando resultados...</div>';
     try {
-      let datos = await evdLeerCiclo(carreraId, objetivo);
-      // Al abrir por primera vez: si el ciclo actual aún no tiene evaluaciones
-      // (p. ej. recién se cambió de periodo), mostrar el anterior.
-      if (!elegido && datos.docs.length === 0 && recientes[1]) {
-        const anterior = await evdLeerCiclo(carreraId, recientes[1]);
-        if (anterior.docs.length) datos = anterior;
-      }
-      _evdCache = datos;
+      _evdCache = await evdLeerCiclo(carreraId, objetivo);
     } catch (e) {
       console.error('Evaluación docente:', e);
       const sinPermiso = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
@@ -110,7 +130,8 @@ function evdRenderLista() {
 
   if (delCiclo.length === 0) {
     cont.innerHTML = `${evdBarraHerramientas(ciclos)}
-      <div class="evd-vacio">No hay evaluaciones de esta carrera en el ciclo ${evdEsc(_evdCiclo)}.</div>`;
+      <div class="evd-vacio">Todavía no hay evaluaciones de esta carrera en el ciclo ${evdEsc(_evdCiclo)}.
+        Aparecen en cuanto los alumnos empiecen a evaluar (se habilita al capturarse el 2º parcial).</div>`;
     return;
   }
 
@@ -166,7 +187,7 @@ function evdBarraHerramientas(ciclos) {
     <div class="evd-herramientas">
       ${ciclos.length ? `<label>Ciclo
         <select onchange="cargarEvaluacionDocente(false, this.value)">
-          ${ciclos.map(c => `<option value="${evdEsc(c)}" ${c === _evdCiclo ? 'selected' : ''}>${evdEsc(c)}</option>`).join('')}
+          ${ciclos.map((c, i) => `<option value="${evdEsc(c)}" ${c === _evdCiclo ? 'selected' : ''}>${evdEsc(c)}${i === 0 ? ' (actual)' : ''}</option>`).join('')}
         </select></label>` : ''}
       <button class="evd-btn evd-btn-sec" onclick="cargarEvaluacionDocente(true, _evdCiclo)">Actualizar</button>
       ${avisoVersion}
