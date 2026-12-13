@@ -129,7 +129,7 @@ function recuperarBorrador() {
     estado.pares.forEach(p => {
       const r = b.resp && b.resp[p.clave];
       if (Array.isArray(r) && r.length === N) {
-        estado.resp[p.clave] = r.map(v => (Number.isInteger(v) && v >= 0 && v <= 5) ? v : null);
+        estado.resp[p.clave] = r.map(v => (Number.isInteger(v) && v >= 1 && v <= 5) ? v : null); // un N/A viejo (0) queda sin contestar
         if (estado.resp[p.clave].some(v => v !== null)) alguna = true;
       }
       if (b.coment && typeof b.coment[p.clave] === 'string') estado.coment[p.clave] = b.coment[p.clave];
@@ -365,11 +365,10 @@ function pantallaIntro() {
 
     <div class="tarjeta">
       <h2>Cómo contestar</h2>
-      <div class="escala escala-muestra">${muestra}<span class="op op-na op-muestra" data-v="0">N/A</span></div>
+      <div class="escala escala-muestra">${muestra}</div>
       <ul class="claves">
         <li><b class="c1">1</b> = ${esc(INSTRUMENTO.escala[0].texto)}</li>
         <li><b class="c5">5</b> = ${esc(INSTRUMENTO.escala[4].texto)}</li>
-        <li><b>N/A</b> = No aplica <span class="suave">(si no corresponde a tu materia; por ejemplo, no hubo proyectos)</span></li>
       </ul>
       <div class="nota-guardado">
         <div><strong>Tu avance se guarda en este celular.</strong>
@@ -413,9 +412,9 @@ function pantallaPregunta(i) {
   const q = PREGUNTAS[i];
   const tarjetas = estado.pares.map(p => {
     const v = estado.resp[p.clave][i];
-    const botones = [1, 2, 3, 4, 5, 0].map(n =>
-      `<button type="button" class="op ${n === 0 ? 'op-na' : ''} ${v === n ? 'sel' : ''}" data-v="${n}"
-        aria-label="${n === 0 ? 'No aplica' : n + ', ' + INSTRUMENTO.escala[n - 1].texto}" aria-pressed="${v === n}">${n === 0 ? 'N/A' : n}</button>`
+    const botones = [1, 2, 3, 4, 5].map(n =>
+      `<button type="button" class="op ${v === n ? 'sel' : ''}" data-v="${n}"
+        aria-label="${n}, ${INSTRUMENTO.escala[n - 1].texto}" aria-pressed="${v === n}">${n}</button>`
     ).join('');
     return `
       <div class="par ${v !== null ? 'contestado' : ''}" data-clave="${esc(p.clave)}">

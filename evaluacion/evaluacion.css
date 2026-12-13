@@ -165,7 +165,7 @@ body.en-cuestionario {
 .par-check { color: var(--ok); font-weight: 700; opacity: 0; transition: opacity .2s; }
 .par.contestado .par-check { opacity: 1; }
 
-.escala { display: grid; grid-template-columns: repeat(5, 1fr) .9fr; gap: 6px; }
+.escala { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }  /* sin "No aplica" desde 2026-12-13 */
 .op {
   min-height: 48px; border-radius: 12px; border: 2px solid var(--borde); background: #fff;
   font-size: 1.15rem; font-weight: 700; color: var(--texto); cursor: pointer; font-family: inherit;

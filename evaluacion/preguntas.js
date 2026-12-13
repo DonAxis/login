@@ -4,10 +4,13 @@
 // Si se cambian, quitan o reordenan preguntas: subir "version" aquí Y
 // VERSION_INSTRUMENTO / NUM_PREGUNTAS en _funciones/evaluacion-docente/index.js.
 // (Las respuestas de otra versión quedan separadas: no se mezclan en los promedios.)
+// 2026-12-13: sin "No aplica" (todas las preguntas aplican a cualquier materia) y
+// redacción ajustada de 4, 11, 17 y 18 SIN subir versión (ya había 6 evaluaciones reales;
+// con nueva versión quedarían fuera de los resultados). Los 0 viejos no cuentan en promedios.
 
 const INSTRUMENTO = {
   version: 2,
-  // Frecuencia: 5 = lo mejor. 0 = "No aplica" (se guarda como 0 y no cuenta en promedios)
+  // Frecuencia: 5 = lo mejor. (El 0 = "No aplica" ya no se ofrece; los guardados no cuentan en promedios)
   escala: [
     { valor: 1, texto: 'Nunca' },
     { valor: 2, texto: 'Casi nunca' },
@@ -25,7 +28,7 @@ const INSTRUMENTO = {
         'Cumple con el horario de clase (inicio y finalización) y asiste a sus clases.',          // 1  A1+A2
         'Planifica su tiempo de clase de forma eficaz.',                                           // 2  P7
         'Lee, revisa y califica los trabajos y tareas, tanto físicos como digitales.',             // 3  P3
-        'Informa desde el primer ordinario los alcances y tipo de proyecto que se realizará.'      // 4  P17
+        'Informa desde el primer ordinario el alcance de la materia y los trabajos o proyectos que se realizarán.' // 4 P17
       ]
     },
     {
@@ -39,7 +42,7 @@ const INSTRUMENTO = {
         'Muestra la aplicación práctica del tema en la vida cotidiana o en algún empleo.',         // 8  P9
         'Te enseña a razonar y analizar dentro y fuera del contexto académico.',                   // 9  P12
         'Responde a tus dudas con paciencia, todas las veces que lo necesitas.',                   // 10 A8
-        'Explica los temas con sus propias palabras, sin limitarse a leer o dictar.',              // 11 nueva
+        'Explica los temas con sus propias palabras.',                                            // 11 nueva
         'Hace uso de herramientas tecnológicas.',                                                  // 12 P2
         'Explica cuándo se permite usar inteligencia artificial en tareas y trabajos, y cómo usarla de forma responsable.' // 13 nueva (IA)
       ]
@@ -52,8 +55,8 @@ const INSTRUMENTO = {
         'Solicita prácticas congruentes con lo que explicó en clase.',                             // 14 P16
         'El nivel de los exámenes corresponde a lo visto en clase.',                               // 15 A14
         'Usa los resultados de los parciales para repasar los temas de bajo rendimiento.',         // 16 A16
-        'Le da seguimiento de principio a fin a los proyectos asignados y te apoya.',              // 17 P18
-        'Durante la exposición de proyectos y tareas muestra compromiso con el grupo.'             // 18 P20
+        'Da seguimiento a los trabajos y proyectos, apoyándote en su desarrollo.',                 // 17 P18
+        'Al revisar trabajos o proyectos, te explica qué corregir o cómo mejorar.'                 // 18 (antes P20)
       ]
     },
     {
@@ -81,7 +84,7 @@ const INSTRUMENTO = {
     { nombre: 'Dominio y aplicación',       preguntas: [5, 7, 8, 9] },
     { nombre: 'Tecnología e IA',            preguntas: [12, 13] },
     { nombre: 'Prácticas y evaluación',     preguntas: [3, 14, 15, 16] },
-    { nombre: 'Proyectos',                  preguntas: [4, 17, 18] },
+    { nombre: 'Trabajos y proyectos',       preguntas: [4, 17, 18] },
     { nombre: 'Motivación',                 preguntas: [19, 20, 21, 22] },
     { nombre: 'Trato y apertura',           preguntas: [23, 24] }
   ]
