@@ -1,8 +1,10 @@
 // =============================================================================
 // Evaluación Docente — Reporte general (panel admin)
 // =============================================================================
-// Resultados de TODA la escuela, sin detalle por profesor: promedio general, radar,
-// 4 áreas, pregunta por pregunta y comparación por carrera. Para informes a dirección.
+// Resultados de TODA la escuela: promedio general, radar, 4 áreas, pregunta por
+// pregunta y comparación por carrera. Para informes a dirección.
+// Vista "Ranking de profesores": lista ordenada por promedio general (mismos docs, sin
+// lecturas extra), con filtro por carrera. Sin comentarios ni detalle por materia.
 // Lee evaluacionesDocentes directamente (el admin es superadmin en las reglas):
 //   "Ciclo actual" = solo las evaluaciones del ciclo vigente de cada carrera
 //   "Histórico"    = todas las evaluaciones de esta versión de la encuesta (más lento)
@@ -12,8 +14,21 @@
 
 const _repEvalCache = {};        // 'actual' | 'historico' → { docs, ciclosVigentes }
 let _repEvalCarreras = null;     // carreraId → { nombre, ciclo }
+let _repEvalVista = 'reporte';   // 'reporte' | 'ranking'
+let _repEvalFiltro = '';         // carreraId del ranking ('' = todas)
+let _repEvalModo = 'actual';
+
+function verRankingEvaluacion(on) {
+  _repEvalVista = on ? 'ranking' : 'reporte';
+  abrirReporteEvaluacion(_repEvalModo);
+}
+function filtrarRankingEvaluacion(carreraId) {
+  _repEvalFiltro = carreraId;
+  abrirReporteEvaluacion(_repEvalModo);
+}
 
 async function abrirReporteEvaluacion(modo = 'actual') {
+  _repEvalModo = modo;
   evrEstilos();
   _repEvalCaja('<p style="text-align:center;color:#888">Cargando evaluaciones…</p>');
   try {
@@ -86,8 +101,11 @@ function _repEvalPintar(modo, { docs, nPreg }) {
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px">
       <button class="evr-btn" ${modo === 'actual' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="abrirReporteEvaluacion('actual')">Ciclo actual</button>
       <button class="evr-btn" ${modo === 'historico' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="abrirReporteEvaluacion('historico')">Histórico</button>
+      <button class="evr-btn" ${_repEvalVista === 'ranking' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="verRankingEvaluacion(${_repEvalVista !== 'ranking'})">${_repEvalVista === 'ranking' ? 'Volver al reporte' : 'Ranking de profesores'}</button>
       <button class="evr-btn" onclick="imprimirReporteEvaluacion()">Imprimir / PDF</button>
     </div>`;
+
+  if (_repEvalVista === 'ranking') { _repEvalRanking(selector, titulo, docs, nPreg); return; }
 
   if (!docs.length) {
     _repEvalCaja(selector + `<div class="evr-caja" style="text-align:center;color:#888">No hay evaluaciones en: ${evrEsc(titulo)}.</div>`);
@@ -174,6 +192,73 @@ function _repEvalPintar(modo, { docs, nPreg }) {
     </div>`;
 
   _repEvalCaja(selector + contenido);
+}
+
+// Profesores ordenados por promedio general (empate: más alumnos primero)
+function _repEvalRanking(selector, titulo, docs, nPreg) {
+  const carrerasConDatos = [...new Set(docs.map(d => d.carreraId))]
+    .map(id => ({ id, nombre: (_repEvalCarreras[id] && _repEvalCarreras[id].nombre) || id || 'Sin carrera' }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  if (_repEvalFiltro && !carrerasConDatos.some(c => c.id === _repEvalFiltro)) _repEvalFiltro = '';
+  const nombreFiltro = _repEvalFiltro ? carrerasConDatos.find(c => c.id === _repEvalFiltro).nombre : 'Todas las carreras';
+
+  const filtro = `<div style="text-align:center;margin-bottom:12px">
+      <label style="font-size:.9rem;color:#555">Carrera:
+        <select onchange="filtrarRankingEvaluacion(this.value)" style="padding:6px;border-radius:6px;border:1px solid #ccc">
+          <option value="">Todas las carreras</option>
+          ${carrerasConDatos.map(c => `<option value="${evrEsc(c.id)}" ${c.id === _repEvalFiltro ? 'selected' : ''}>${evrEsc(c.nombre)}</option>`).join('')}
+        </select>
+      </label>
+    </div>`;
+
+  const ds = _repEvalFiltro ? docs.filter(d => d.carreraId === _repEvalFiltro) : docs;
+  const porProfe = new Map();
+  ds.forEach(d => {
+    const k = d.profesorId || d.profesorNombre || '?';
+    if (!porProfe.has(k)) porProfe.set(k, []);
+    porProfe.get(k).push(d);
+  });
+
+  const lista = [...porProfe.values()].map(pd => {
+    const t = _repEvalAgregar(pd, nPreg);
+    const a = evrAgregar(t);
+    const nombres = pd.map(d => d.profesorNombre).filter(Boolean);
+    return {
+      nombre: nombres.length ? nombres[nombres.length - 1] : 'Sin nombre',
+      carreras: [...new Set(pd.map(d => (_repEvalCarreras[d.carreraId] && _repEvalCarreras[d.carreraId].nombre) || d.carreraId))].sort().join(', '),
+      materias: new Set(pd.map(d => d.materiaId)).size,
+      alumnos: t.alumnos, a, general: a ? a.general : null
+    };
+  }).sort((x, y) => (y.general ?? -1) - (x.general ?? -1) || y.alumnos - x.alumnos || x.nombre.localeCompare(y.nombre));
+
+  const dims = INSTRUMENTO.dimensiones.map(d => d.nombre);
+  const filas = lista.map((p, i) => `<tr>
+      <td style="text-align:center;font-weight:700;color:#6A2135">${i + 1}</td>
+      <td>${evrEsc(p.nombre)}${_repEvalFiltro ? '' : `<br><small style="color:#888">${evrEsc(p.carreras)}</small>`}</td>
+      <td style="text-align:center">${p.alumnos}</td>
+      <td style="text-align:center">${p.materias}</td>
+      ${(p.a ? p.a.dims : dims.map(() => ({ valor: null }))).map(dm => `<td style="text-align:center;color:${evrColor(dm.valor)};font-weight:600">${evrFmt(dm.valor)}</td>`).join('')}
+      <td style="text-align:center"><span class="evr-pill" style="background:${evrColor(p.general)};font-size:.9rem;padding:3px 10px">${p.general == null ? '—' : p.general.toFixed(2)}</span></td>
+    </tr>`).join('');
+
+  _repEvalCaja(selector + filtro + `
+    <div id="repEvalContenido">
+      <h2 style="color:#6A2135;margin:0 0 2px">Evaluación Docente — Ranking de profesores</h2>
+      <p class="evr-nota">${evrEsc(titulo)} · ${evrEsc(nombreFiltro)} · Ordenado por promedio general (1 a 5) · Generado el ${new Date().toLocaleDateString('es-MX')}</p>
+      <p class="evr-nota">Con pocos alumnos un promedio cambia mucho con una sola respuesta: considerar la columna "Alumnos" al comparar.</p>
+      <div class="evr-caja">
+        <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:.88rem" class="rep-tabla">
+          <tr style="color:#6A2135;text-align:left">
+            <th style="text-align:center">#</th><th>Profesor</th><th>Alumnos</th><th>Materias</th>
+            ${dims.map(n => `<th style="text-align:center">${evrEsc(n)}</th>`).join('')}
+            <th style="text-align:center">General</th>
+          </tr>
+          ${filas || '<tr><td colspan="9" style="text-align:center;color:#888">Sin evaluaciones.</td></tr>'}
+        </table>
+        </div>
+      </div>
+    </div>`);
 }
 
 function imprimirReporteEvaluacion() {
