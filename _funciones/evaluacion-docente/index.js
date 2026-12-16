@@ -17,7 +17,8 @@
 //
 //   { accion: 'profesor', idToken }
 //     → el profesor (con su sesión de Firebase) ve SUS resultados ya calculados:
-//       { estado: 'ok', min, general: Resumen, actual: Resumen, ciclos: [...] }
+//       { estado: 'ok', min, general: Resumen, actual: Resumen, ciclos: [...],
+//         comentarios?: [texto, ...] }   ← solo si comentariosProfesor está encendido
 //
 //   { accion: 'resultadosCarrera', matricula, email }
 //     → el alumno ve el resultado general de los profesores de su carrera.
@@ -26,10 +27,19 @@
 //
 //   Resumen = { alumnos, suma[24], cuenta[24] }  (sumas por pregunta, sin N/A)
 //           | { alumnos, pocas: true }           (menos de "min" alumnos: no se muestra)
-//   Nunca se devuelven comentarios, materias, grupos ni respuestas individuales.
+//   Nunca se devuelven materias, grupos ni respuestas individuales. Comentarios: solo al
+//   PROFESOR dueño y solo si se enciende comentariosProfesor (ver Ajustes); van sueltos,
+//   mezclados al azar, sin materia, grupo, ciclo, fecha ni nada del alumno (siguen anónimos).
 //
 // Ajustes sin volver a publicar: documento config/evaluacionDocente en Firestore
 //   minAlumnos: número (por defecto 1 = sin mínimo, decisión 2026-12-10: hay grupos de 2 alumnos) · resultadosAlumnos: true/false (por defecto false)
+//   comentariosProfesor (2026-12-16, pendiente de aprobación de autoridades):
+//     ausente / false → APAGADO (el profesor no ve comentarios; así está hoy)
+//     'cerrados'      → ve los comentarios de ciclos YA CERRADOS (recomendado: evita
+//                       represalias mientras todavía califica ese ciclo)
+//     'todos'         → ve también los del ciclo actual
+//   Se cambia desde la consola de Firebase (también en el celular): Firestore →
+//   config → evaluacionDocente → agregar campo comentariosProfesor (tipo string).
 //
 // Estados: 'ok' | 'no_encontrado' | 'inactivo' | 'sin_materias' | 'ya_evaluo'
 //          | 'no_disponible' | 'sin_ciclo' | 'cerrada' | 'datos_invalidos' | 'error'
@@ -252,7 +262,9 @@ async function leerAjustes() {
   const doc = await db.collection('config').doc('evaluacionDocente').get();
   const d = doc.exists ? doc.data() : {};
   const min = Number.isInteger(d.minAlumnos) && d.minAlumnos >= 1 ? d.minAlumnos : 1;
-  return { min, resultadosAlumnos: d.resultadosAlumnos === true };
+  // Comentarios para el profesor: solo 'cerrados' o 'todos'; cualquier otro valor = apagado
+  const comentariosProfesor = ['cerrados', 'todos'].includes(d.comentariosProfesor) ? d.comentariosProfesor : null;
+  return { min, resultadosAlumnos: d.resultadosAlumnos === true, comentariosProfesor };
 }
 
 function docsValidos(snap) {
@@ -383,13 +395,39 @@ async function resultadosProfesor(uid) {
   const vigente = new Map(carreras.map((c, i) => [c, ciclos[i] && ciclos[i].ciclo]));
   const esActual = (ciclo, carreraId) => !!ciclo && vigente.get(carreraId) === ciclo;
   const actuales = claves.filter(k => esActual(...k.split('|')));
+
+  // ── COMENTARIOS PARA EL PROFESOR (apagados salvo config/evaluacionDocente.comentariosProfesor) ──
+  // Los resúmenes no guardan comentarios a propósito, así que se leen aquí de
+  // evaluacionesDocentes, trayendo solo los campos necesarios (select).
+  // Se devuelven SOLO los textos, mezclados al azar: sin materia, grupo, ciclo ni fecha,
+  // para que no se pueda ubicar a quién lo escribió. 'cerrados' omite el ciclo vigente.
+  let comentarios;
+  if (ajustes.comentariosProfesor) {
+    const snapC = await db.collection('evaluacionesDocentes')
+      .where('profesorId', '==', uid)
+      .select('comentario', 'ciclo', 'carreraId')
+      .get();
+    const docsC = snapC.docs.map(d => d.data());
+    // Por si alguna carrera no venía en el resumen: leer también su ciclo vigente
+    const faltan = [...new Set(docsC.map(d => d.carreraId).filter(c => c && !vigente.has(c)))];
+    const cicFaltan = await Promise.all(faltan.map(leerCiclo));
+    faltan.forEach((c, i) => vigente.set(c, cicFaltan[i] && cicFaltan[i].ciclo));
+    comentarios = docsC
+      .filter(d => ajustes.comentariosProfesor === 'todos' || !esActual(d.ciclo, d.carreraId))
+      .map(d => String(d.comentario || '').trim())
+      .filter(Boolean)
+      .map(c => ({ c, r: Math.random() })).sort((a, b) => a.r - b.r).map(x => x.c);
+  }
+
   return {
     estado: 'ok',
     min: ajustes.min,
     ciclos: [...new Set(actuales.map(k => k.split('|')[0]))].sort(),
     general: resumen(claves.map(k => r.porCiclo[k]), contarAlumnos(conteos), ajustes.min),
     actual: resumen(actuales.map(k => r.porCiclo[k]),
-      contarAlumnos(conteos.filter(c => esActual(c.ciclo, c.carreraId))), ajustes.min)
+      contarAlumnos(conteos.filter(c => esActual(c.ciclo, c.carreraId))), ajustes.min),
+    // undefined si están apagados → la página no muestra la sección
+    ...(comentarios ? { comentarios, comentariosModo: ajustes.comentariosProfesor } : {})
   };
 }
 

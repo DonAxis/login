@@ -4,7 +4,8 @@
 // El profesor NO lee Firestore: pide sus resultados a la ventanilla evaluacion-docente
 // con su sesión (token de Firebase). La ventanilla devuelve solo sumas por pregunta
 // de "General" (todos los ciclos) y "Periodo actual", y nada si hay menos alumnos
-// que el mínimo (config/evaluacionDocente.minAlumnos). Sin comentarios ni materias.
+// que el mínimo (config/evaluacionDocente.minAlumnos). Sin materias. Comentarios: apagados
+// salvo config/evaluacionDocente.comentariosProfesor (ver _evpComentarios al final).
 // Dibujo compartido: /evaluacion/resultados.js · preguntas: /evaluacion/preguntas.js
 // =============================================================================
 
@@ -74,5 +75,26 @@ function _evpPintar(cont, d) {
       : `<div class="evp-par">
           ${evrBloque('General', `Todos tus ciclos y carreras · ${d.general.alumnos} alumnos`, d.general, d.min)}
           ${evrBloque('Periodo actual', ciclos ? `Ciclo ${ciclos} · ${d.actual.alumnos} alumnos` : 'Sin evaluaciones en el ciclo actual', d.actual, d.min)}
-        </div>`}`;
+        </div>`}
+    ${_evpComentarios(d)}`;
+}
+
+// ── COMENTARIOS DE LOS ALUMNOS (2026-12-16, pendiente de aprobación) ──
+// Esta sección SOLO aparece si la ventanilla manda "comentarios", y la ventanilla solo los
+// manda si en Firestore config/evaluacionDocente existe comentariosProfesor = 'cerrados'
+// (solo ciclos ya cerrados) o 'todos'. Sin ese campo → no se muestra nada (estado actual).
+// Los comentarios llegan sueltos y mezclados: sin materia, grupo, ciclo ni fecha (anónimos).
+function _evpComentarios(d) {
+  if (!Array.isArray(d.comentarios)) return '';            // apagado
+  const alcance = d.comentariosModo === 'todos'
+    ? 'De todos tus ciclos, incluido el actual.'
+    : 'Solo de ciclos ya cerrados; los del ciclo actual aparecen cuando éste termine.';
+  const lista = d.comentarios.length
+    ? d.comentarios.map(c => `<div style="background:#fafafa;border-left:4px solid #6A2135;border-radius:8px;padding:10px 12px;margin-top:8px;white-space:pre-wrap">${evrEsc(c)}</div>`).join('')
+    : '<p class="evr-pocas">Todavía no tienes comentarios.</p>';
+  return `<div class="evr-caja" style="margin-top:16px">
+      <h3>Comentarios de tus alumnos</h3>
+      <small class="evr-sub">Anónimos y en orden aleatorio, sin materia ni grupo. ${alcance}</small>
+      ${lista}
+    </div>`;
 }

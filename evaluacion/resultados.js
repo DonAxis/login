@@ -58,7 +58,10 @@ function evrBarras(agg) {
 }
 
 // Radar SVG (escala 1–5). Etiquetas en dos renglones si son largas.
-function evrRadar(agg) {
+// extras (opcional): capas encima del radar base, [{ valores: [n por eje], color }].
+// Lo usa el reporte del admin para comparar carreras contra toda la escuela. Las
+// etiquetas siguen mostrando el valor del radar base.
+function evrRadar(agg, extras = []) {
   const etiquetas = agg.ejes.map(e => e.nombre);
   const vals = agg.ejes.map(e => e.valor == null ? 0 : e.valor);
   const N = etiquetas.length;
@@ -81,6 +84,14 @@ function evrRadar(agg) {
   vals.forEach((v, i) => {
     const [x, y] = punto(i, v);
     svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#6A2135"/>`;
+  });
+  extras.forEach(ex => {
+    const vs = ex.valores.map(v => v == null ? 0 : v);
+    svg += `<polygon points="${poligono(vs)}" fill="${ex.color}" fill-opacity="0.12" stroke="${ex.color}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    vs.forEach((v, i) => {
+      const [x, y] = punto(i, v);
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${ex.color}"/>`;
+    });
   });
   etiquetas.forEach((et, i) => {
     const [x, y] = punto(i, 6.1);
