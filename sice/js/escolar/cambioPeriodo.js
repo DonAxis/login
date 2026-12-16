@@ -4,7 +4,7 @@ let _egresadosConfig = null;   // { carreraCodigo, numeroPeriodos, cicloActual }
 let _egresadosPendientes = []; // alumnos del último periodo detectados al cerrar
 
 // Protecciones de "Cambiar Periodo" (2026-12-16, tras el doble cambio accidental de MIP 2027-1 → 2027-3)
-const DIAS_MINIMOS_ENTRE_CAMBIOS = 30; // bloquea un segundo cambio antes de este plazo
+const DIAS_MINIMOS_ENTRE_CAMBIOS = 10; // TEMPORAL (2026-12-16, pedido del usuario): regresar a 30 cuando avise
 const PCT_PENDIENTES_AVISO = 20;       // % de calificaciones sin capturar que pide confirmación extra
 let _analisisCierre = null;            // { carreraId, asignaciones, esperadas, capturadas, pendientes, pct }
 let _cambioPeriodoEnCurso = false;     // evita doble clic / doble envío
