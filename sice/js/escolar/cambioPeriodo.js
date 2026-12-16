@@ -3,6 +3,57 @@
 let _egresadosConfig = null;   // { carreraCodigo, numeroPeriodos, cicloActual }
 let _egresadosPendientes = []; // alumnos del último periodo detectados al cerrar
 
+// Protecciones de "Cambiar Periodo" (2026-12-16, tras el doble cambio accidental de MIP 2027-1 → 2027-3)
+const DIAS_MINIMOS_ENTRE_CAMBIOS = 30; // bloquea un segundo cambio antes de este plazo
+const PCT_PENDIENTES_AVISO = 20;       // % de calificaciones sin capturar que pide confirmación extra
+let _analisisCierre = null;            // { carreraId, asignaciones, esperadas, capturadas, pendientes, pct }
+let _cambioPeriodoEnCurso = false;     // evita doble clic / doble envío
+
+// Cuenta cuántas calificaciones finales faltan en el ciclo que se va a cerrar.
+// Esperadas = alumnos activos del grupo de cada asignación; capturadas = docs de calificaciones
+// de esa materia+grupo con promedio y guardados después del último cambio de periodo
+// (el codigoGrupo se repite cada generación, así no cuentan notas de ciclos viejos).
+async function _analizarCierrePeriodo(carreraId, fechaCambioMs) {
+  const [pmSnap, alumnosSnap] = await Promise.all([
+    db.collection('profesorMaterias').where('carreraId', '==', carreraId).get(),
+    db.collection('usuarios')
+      .where('rol', '==', 'alumno')
+      .where('carreraId', '==', carreraId)
+      .where('activo', '==', true)
+      .get()
+  ]);
+  const porGrupo = {};
+  alumnosSnap.docs.forEach(d => { const cg = d.data().codigoGrupo; if (cg) porGrupo[cg] = (porGrupo[cg] || 0) + 1; });
+
+  const pms = pmSnap.docs.map(d => d.data()).filter(pm => pm.materiaId && pm.codigoGrupo);
+  const calSnaps = await Promise.all(pms.map(pm =>
+    db.collection('calificaciones')
+      .where('materiaId', '==', pm.materiaId)
+      .where('codigoGrupo', '==', pm.codigoGrupo)
+      .get()
+  ));
+
+  let esperadas = 0, capturadas = 0;
+  pms.forEach((pm, i) => {
+    const total = porGrupo[pm.codigoGrupo] || 0;
+    const conNota = calSnaps[i].docs.filter(doc => {
+      const c = doc.data();
+      if (c.promedio === null || c.promedio === undefined) return false;
+      const t = c.fechaActualizacion && typeof c.fechaActualizacion.toMillis === 'function' ? c.fechaActualizacion.toMillis() : null;
+      return !fechaCambioMs || (t !== null && t >= fechaCambioMs);
+    }).length;
+    esperadas += total;
+    capturadas += Math.min(conNota, total);
+  });
+  const pendientes = esperadas - capturadas;
+  return {
+    carreraId,
+    asignaciones: pms.length,
+    esperadas, capturadas, pendientes,
+    pct: esperadas ? Math.round(pendientes * 100 / esperadas) : 0
+  };
+}
+
 // MODIFICADO: Generar lista de periodos disponibles según el tipo de carrera
 function generarPeriodos(periodosAnio = 2) {
   const periodos = [];
@@ -79,6 +130,56 @@ async function mostrarCambioPeriodo(carreraId, periodoActual) {
     
     // Calcular siguiente periodo automáticamente según el tipo de carrera
     const siguientePeriodo = calcularSiguientePeriodo(periodoActual, periodosAnio);
+
+    // ── Protección 1: no permitir dos cambios seguidos ──
+    const configDoc = await db.collection('config').doc(`periodo_${carreraId}`).get();
+    const cfg = configDoc.exists ? configDoc.data() : {};
+    const fechaCambioMs = cfg.fechaCambio && typeof cfg.fechaCambio.toMillis === 'function' ? cfg.fechaCambio.toMillis() : null;
+    const diasDesdeCambio = fechaCambioMs ? Math.floor((Date.now() - fechaCambioMs) / 86400000) : null;
+    if (diasDesdeCambio !== null && diasDesdeCambio < DIAS_MINIMOS_ENTRE_CAMBIOS) {
+      const quien = cfg.cambiadoPor && cfg.cambiadoPor.nombre ? ` por ${cfg.cambiadoPor.nombre}` : '';
+      document.getElementById('contenidoModal').innerHTML = `
+        <div style="background: white; padding: 30px; border-radius: 15px; max-width: 560px; margin: 20px auto;">
+          <h3 style="margin: 0 0 15px 0; color: #c62828;">Cambio de periodo bloqueado</h3>
+          <p>El periodo de <strong>${carreraData.nombre}</strong> ya se cambió a <strong>${periodoActual}</strong>
+             hace ${diasDesdeCambio} día(s)${quien} (${new Date(fechaCambioMs).toLocaleDateString('es-MX')}).</p>
+          <p>Para evitar cierres por error, no se permite otro cambio antes de ${DIAS_MINIMOS_ENTRE_CAMBIOS} días.
+             Si de verdad es necesario, comunícate con el administrador del sistema.</p>
+          <button type="button" onclick="cerrarModal()" style="width: 100%; padding: 12px; background: #f5f5f5; border: 2px solid #ddd; border-radius: 8px; font-weight: 600; cursor: pointer;">Entendido</button>
+        </div>`;
+      document.getElementById('modalGenerico').style.display = 'flex';
+      return;
+    }
+
+    // ── Protección 2: ¿el ciclo ya terminó? (calificaciones finales pendientes) ──
+    document.getElementById('contenidoModal').innerHTML = `
+      <div style="background: white; padding: 30px; border-radius: 15px; max-width: 500px; margin: 20px auto; text-align: center;">
+        Revisando calificaciones del periodo ${periodoActual}...
+      </div>`;
+    document.getElementById('modalGenerico').style.display = 'flex';
+    _analisisCierre = null;
+    try {
+      _analisisCierre = await _analizarCierrePeriodo(carreraId, fechaCambioMs);
+    } catch (e) {
+      console.warn('No se pudo revisar el avance de calificaciones:', e);
+    }
+    const an = _analisisCierre;
+    let avisoCierreHTML = '';
+    if (an && an.asignaciones === 0) {
+      avisoCierreHTML = `
+        <div style="background: #ffebee; border-left: 4px solid #c62828; padding: 15px; border-radius: 4px; margin-bottom: 20px;">
+          <strong>No hay asignaciones de profesores en este periodo.</strong>
+          <p style="margin: 5px 0 0 0;">No hay grupos ni calificaciones que cerrar. Si el periodo ${periodoActual} apenas empezó, <strong>no cambies el periodo</strong>.</p>
+        </div>`;
+    } else if (an && an.esperadas > 0) {
+      const alto = an.pct >= PCT_PENDIENTES_AVISO;
+      avisoCierreHTML = `
+        <div style="background: ${alto ? '#ffebee' : '#e8f5e9'}; border-left: 4px solid ${alto ? '#c62828' : '#4caf50'}; padding: 15px; border-radius: 4px; margin-bottom: 20px;">
+          <strong>Calificaciones finales del periodo ${periodoActual}:</strong>
+          <p style="margin: 5px 0 0 0;">Capturadas ${an.capturadas} de ${an.esperadas} — <strong>faltan ${an.pendientes} (${an.pct}%)</strong>.</p>
+          ${alto ? '<p style="margin: 5px 0 0 0;">El periodo parece <strong>no haber terminado</strong>. Si cambias ahora, las calificaciones incompletas quedarán cerradas en el historial.</p>' : ''}
+        </div>`;
+    }
     
     const html = `
       <div style="background: white; padding: 30px; border-radius: 15px; max-width: 700px; margin: 20px auto;">
@@ -111,6 +212,8 @@ async function mostrarCambioPeriodo(carreraId, periodoActual) {
           </div>
         </div>
         
+        ${avisoCierreHTML}
+
         <div style="background: #e8f5e9; border-left: 4px solid #4caf50; padding: 15px; border-radius: 4px; margin-bottom: 20px;">
           <strong>Acciones al cambiar periodo:</strong>
           <ul style="margin: 10px 0; padding-left: 20px;">
@@ -161,6 +264,13 @@ async function mostrarCambioPeriodo(carreraId, periodoActual) {
 async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, siguientePeriodo, periodosAnio, numeroPeriodos) {
   numeroPeriodos = numeroPeriodos || 9;
   event.preventDefault();
+
+  // ── Protección 3: doble clic / doble envío ──
+  if (_cambioPeriodoEnCurso) return;
+  const btnSubmit = event.submitter || (event.target && event.target.querySelector('button[type="submit"]'));
+  const liberar = () => { _cambioPeriodoEnCurso = false; if (btnSubmit) btnSubmit.disabled = false; };
+  _cambioPeriodoEnCurso = true;
+  if (btnSubmit) btnSubmit.disabled = true;
   
   // El nuevoPeriodo ya viene como parámetro calculado
   const nuevoPeriodo = siguientePeriodo;
@@ -180,8 +290,20 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
     `¿Continuar?`
   );
   
-  if (!confirmacion) return;
-  
+  if (!confirmacion) { liberar(); return; }
+
+  // Confirmación extra si el periodo parece no haber terminado
+  const an = (_analisisCierre && _analisisCierre.carreraId === carreraId) ? _analisisCierre : null;
+  if (an && (an.asignaciones === 0 || (an.esperadas > 0 && an.pct >= PCT_PENDIENTES_AVISO))) {
+    const motivo = an.asignaciones === 0
+      ? 'No hay asignaciones de profesores: el periodo no tiene nada que cerrar.'
+      : `Faltan ${an.pendientes} de ${an.esperadas} calificaciones finales (${an.pct}%).`;
+    if (!confirm(`⚠️ EL PERIODO ${periodoActual} PARECE NO HABER TERMINADO\n\n${motivo}\n\n¿Seguro que quieres cerrarlo de todos modos?`)) {
+      liberar();
+      return;
+    }
+  }
+
   try {
     // Mostrar progreso
     document.getElementById('contenidoModal').innerHTML = `
@@ -293,10 +415,24 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
     progressBar.style.width = '95%';
     progressText.textContent = 'Actualizando configuración...';
     
+    // Bitácora: quién hizo el cambio (mismo write, sin costo extra)
+    const u = (typeof usuarioActual !== 'undefined' && usuarioActual) ? usuarioActual : {};
+    const cambiadoPor = {
+      uid:    u.uid || (firebase.auth().currentUser || {}).uid || null,
+      nombre: u.nombre || '',
+      rol:    u.rol || ''
+    };
     await db.collection('config').doc(`periodo_${carreraId}`).update({
       periodo: nuevoPeriodo,
       periodoAnterior: periodoActual,
-      fechaCambio: firebase.firestore.FieldValue.serverTimestamp()
+      fechaCambio: firebase.firestore.FieldValue.serverTimestamp(),
+      cambiadoPor,
+      bitacora: firebase.firestore.FieldValue.arrayUnion({
+        de: periodoActual,
+        a: nuevoPeriodo,
+        ...cambiadoPor,
+        fecha: new Date().toISOString()
+      })
     });
     
     // 6. COMPLETADO
@@ -386,6 +522,7 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
     
   } catch (error) {
     console.error('Error al cambiar periodo:', error);
+    liberar();
     
     document.getElementById('contenidoModal').innerHTML = `
       <div style="background: white; padding: 30px; border-radius: 15px; max-width: 500px; margin: 20px auto;">

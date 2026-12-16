@@ -28,7 +28,80 @@ const VG_CERRADOS_MAL  = ['2027-1', '2027-2']; // ciclos que se "cerraron" por e
 const VG_ABIERTOS_MAL  = ['2027-2', '2027-3']; // ciclos que se "abrieron" por error
 
 function accionVigia() {
-  vigiaDeshacerCambioPeriodo();
+  // 2026-12-16: la reparación quedó en pausa. El diagnóstico mostró archivos "2027-1" del 19/10,
+  // que el usuario considera el cambio legítimo. Primero se revisa la línea de tiempo (solo lectura).
+  vigiaLineaTiempoMIP();
+}
+
+// Solo lectura: arma la línea de tiempo de los cambios de periodo de MIP para decidir qué deshacer.
+async function vigiaLineaTiempoMIP() {
+  const id = VG_CARRERA;
+  _vgMostrar(`<p>Armando la línea de tiempo de ${id}… (solo lectura, no se modifica nada)</p>`);
+  try {
+    const [carrerasSnap, configSnap, hgSnap, hcSnap, histSnap, alumnosSnap, pmSnap] = await Promise.all([
+      db.collection('carreras').get(),
+      db.collection('config').get(),
+      db.collection('historialGrupos').where('carreraId', '==', id).get(),
+      db.collection('historialCalificaciones').where('carreraId', '==', id).get(),
+      db.collection('historialAcademico').where('carreraId', '==', id).get(),
+      db.collection('usuarios').where('carreraId', '==', id).where('rol', '==', 'alumno').get(),
+      db.collection('profesorMaterias').where('carreraId', '==', id).get()
+    ]);
+    const ms = t => (t && typeof t.toMillis === 'function') ? t.toMillis() : null;
+    const dia = t => { const m = ms(t); return m ? new Date(m).toLocaleDateString('es-MX') : 'sin fecha'; };
+    const cuenta = (arr, fn) => { const o = {}; arr.forEach(x => { const k = fn(x); o[k] = (o[k] || 0) + 1; }); return o; };
+    const tabla = (titulo, obj) => {
+      const filas = Object.entries(obj).sort((a, b) => a[0].localeCompare(b[0]));
+      return `<p style="margin:12px 0 4px"><b>${titulo}</b></p>` + (filas.length
+        ? '<table border="1" cellpadding="3" style="border-collapse:collapse;font-size:.92em">' +
+          filas.map(([k, n]) => `<tr><td>${_vgEsc(k)}</td><td style="text-align:right">${n}</td></tr>`).join('') + '</table>'
+        : '<p><i>ninguno</i></p>');
+    };
+
+    // Periodos de todas las maestrías (y cuatrimestrales) para comparar
+    const cfg = {}; configSnap.docs.forEach(d => { cfg[d.id] = d.data(); });
+    const comparables = carrerasSnap.docs.filter(d => {
+      const c = d.data();
+      return /^maestr/i.test(c.nombre || '') || /^M/.test(c.codigo || '') || Number(c.periodosAnio) === 3;
+    }).map(d => {
+      const c = d.data(), k = cfg['periodo_' + d.id] || {};
+      return `<tr${d.id === id ? ' style="background:#fff3e0"' : ''}><td>${_vgEsc(d.id)}</td><td>${_vgEsc(c.nombre || '')}</td>
+        <td>${c.periodosAnio || '?'}</td><td>${_vgEsc(k.periodo || '—')}</td><td>${_vgEsc(k.periodoAnterior || '—')}</td><td>${dia(k.fechaCambio)}</td></tr>`;
+    }).join('');
+
+    const hg = hgSnap.docs.map(d => d.data());
+    const hc = hcSnap.docs.map(d => d.data());
+    const materias = [], periodos = [];
+    histSnap.docs.forEach(d => {
+      const h = d.data();
+      (h.materias || []).forEach(m => materias.push(m));
+      (h.periodos || []).forEach(p => periodos.push(p));
+    });
+    const alumnos = alumnosSnap.docs.map(d => d.data()).filter(a => a.activo !== false);
+    const pms = pmSnap.docs.map(d => d.data());
+
+    _vgMostrar(`
+      <h3 style="margin-top:0">Línea de tiempo — ${_vgEsc(id)} (solo lectura)</h3>
+      <p><b>Periodo de las carreras comparables</b></p>
+      <table border="1" cellpadding="3" style="border-collapse:collapse;font-size:.92em">
+        <tr style="background:#eee"><th>Id</th><th>Carrera</th><th>Per/año</th><th>Periodo</th><th>Anterior</th><th>Último cambio</th></tr>
+        ${comparables}
+      </table>
+      ${tabla('Copias de grupos (historialGrupos): ciclo cerrado | día', cuenta(hg, x => `${x.periodoAcademico} | ${dia(x.fechaArchivado)}`))}
+      ${tabla('Copias de calificaciones (historialCalificaciones): ciclo cerrado | día', cuenta(hc, x => `${x.periodoArchivado} | ${dia(x.fechaArchivado)}`))}
+      ${tabla('Historial académico: materias por ciclo registrado', cuenta(materias, m => m.periodoAcademico || '(cursando / sin ciclo)'))}
+      ${tabla('Historial académico: registros de periodo (periodos[])', cuenta(periodos, p => p.periodo || '?'))}
+      ${tabla('Alumnos activos: ciclo de última reinscripción', cuenta(alumnos, a => a.periodoActualCiclo || '(sin campo)'))}
+      ${tabla('Alumnos activos: grupo', cuenta(alumnos, a => a.codigoGrupo || '(sin grupo)'))}
+      ${tabla('Asignaciones actuales: ciclo | día de creación', cuenta(pms, x => `${x.periodoAcademico || '?'} | ${dia(x.fechaCreacion || x.fechaAsignacion)}`))}
+      ${tabla('Asignaciones archivadas por ciclo: grupo', cuenta(hg, x => `${x.periodoAcademico} | ${x.codigoGrupo} (${(x.materias || []).length} mat.)`))}
+      <p style="font-size:.9em;color:#555">Copia todo este texto y pégaselo a Claude.</p>
+      <div style="text-align:right;margin-top:12px"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+  } catch (e) {
+    console.error(e);
+    _vgMostrar(`<p style="color:#b00">Error: ${_vgEsc(e.message)}</p>
+      <div style="text-align:right"><button onclick="_vgCerrar()" style="padding:8px 16px">Cerrar</button></div>`);
+  }
 }
 
 async function vigiaDeshacerCambioPeriodo() {
