@@ -947,13 +947,18 @@
           oninput="histBuscarMateria(this.value)"
           style="padding:7px 12px;border:2px solid #ddd;border-radius:8px;font-size:0.85rem;min-width:200px;"
           onfocus="this.style.borderColor='#bf360c';" onblur="this.style.borderColor='#ddd';">
+        <button id="histBtnSospechosos" onclick="mostrarSospechosos()"
+          style="padding:7px 16px;background:#fff3e0;color:#bf360c;border:2px solid #e65100;
+            border-radius:8px;font-size:0.85rem;font-weight:700;cursor:pointer;">
+          ⚠ Solo sospechosos
+        </button>
         <button id="histBtnRecalcular" onclick="recalcularResumen()"
           style="padding:7px 16px;background:linear-gradient(135deg,#bf360c,#e64a19);color:white;border:none;
             border-radius:8px;font-size:0.85rem;font-weight:600;cursor:pointer;margin-left:auto;
             box-shadow:0 2px 8px rgba(191,54,12,0.3);">
           Recalcular resumen
         </button>
-        <span style="font-size:0.76rem;color:#ccc;">Lee todos los docs — usar solo cuando necesario</span>
+        <span id="histNotaRecalcular" style="font-size:0.76rem;color:#ccc;">Lee todos los docs — usar solo cuando necesario</span>
       </div>
 
       <!-- Tabla -->
@@ -979,6 +984,7 @@
   <script src="../../../evaluacion/resultados.js?v=3"></script>
   <script src="../../js/admin/reporteEvaluacion.js?v=3"></script>
   <script src="../../js/admin/respaldo.js"></script>
-  <script src="../../js/admin/historialCambios.js"></script>
+  <script src="../../js/admin/historialCambios.js?v=2"></script>
+  <script src="../../js/admin/cambiosSospechosos.js?v=1"></script>
 </body>
 </html>

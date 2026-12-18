@@ -1,12 +1,14 @@
 // historialCambios.js
-// Panel de auditoría — dos estados:
+// Panel de auditoría — tres estados:
 //   "lista"   → 1 lectura (config/cambiosResumen) → muestra materias con conteo
+//   "sospechosos" → ver cambiosSospechosos.js
 //   "detalle" → N lecturas where(materiaNombre==x) → muestra cambios de esa materia
 
 let _histResumen        = null;
 let _histMatActual      = '';
 let _histDetalleDatos   = [];
 let _histSoloSospechosos = false;
+let _histVista          = 'lista'; // 'lista' | 'detalle' | 'sospechosos' | 'cerrado'
 
 // ─── Abrir / cerrar ──────────────────────────────────────────────────────────
 
@@ -17,6 +19,7 @@ function mostrarHistorialCambios() {
 
 function cerrarHistorialCambios() {
   document.getElementById('modalHistorialCambios').style.display = 'none';
+  _histVista        = 'cerrado';
   _histResumen      = null;
   _histMatActual    = '';
   _histDetalleDatos = [];
@@ -32,13 +35,15 @@ async function cargarHistorialCambios() {
 
   try {
     const doc = await db.collection('config').doc('cambiosResumen').get();
+    if (doc.exists) _histResumen = doc.data();
+    if (_histVista !== 'lista') return; // ya cambió de vista mientras cargaba
     if (!doc.exists) {
       _histMostrarSinResumen();
       return;
     }
-    _histResumen = doc.data();
     renderHistLista();
   } catch (e) {
+    if (_histVista !== 'lista') return;
     document.getElementById('histStats').innerHTML =
       '<div style="color:#d32f2f;padding:16px;">Error al cargar: ' + e.message + '</div>';
   }
@@ -304,6 +309,17 @@ function _diffCalifFaltas(antes, despues) {
     );
   }
 
+  // Extraordinario
+  const ea = antes.extraordinario ?? null, ed = despues.extraordinario ?? null;
+  if (String(ea) !== String(ed)) {
+    filas.push(
+      `<span style="font-size:0.78rem;">` +
+      `<strong style="color:#888;">Extra</strong> ` +
+      `<span style="color:#aaa;">${ea ?? '—'}</span> → <strong style="color:#555;">${ed ?? '—'}</strong>` +
+      `</span>`
+    );
+  }
+
   // Promedio resultante
   const ap = antes.promedio, dp = despues.promedio;
   if (String(ap) !== String(dp)) {
@@ -463,7 +479,9 @@ function volverALista() {
   _histDetalleDatos    = [];
   _histSoloSospechosos = false;
   _uiEstadoLista();
-  renderHistLista();
+  document.getElementById('histTabla').innerHTML = '';
+  if (_histResumen) renderHistLista();
+  else _histMostrarSinResumen();
 }
 
 // ─── Recalcular resumen ───────────────────────────────────────────────────────
@@ -550,7 +568,21 @@ async function recalcularResumen() {
 
 // ─── Helpers UI ──────────────────────────────────────────────────────────────
 
+function _uiBotonesLista(visible) {
+  ['histBtnSospechosos', 'histBtnRecalcular', 'histNotaRecalcular'].forEach(id => {
+    document.getElementById(id).style.display = visible ? '' : 'none';
+  });
+}
+
+function _uiEstadoSospechosos() {
+  _uiEstadoDetalle();
+  _histVista = 'sospechosos';
+  _uiBotonesLista(false);
+}
+
 function _uiEstadoLista() {
+  _histVista = 'lista';
+  _uiBotonesLista(true);
   document.getElementById('histFiltros').style.display = 'flex';
   document.getElementById('histBtnVolver').style.display = 'none';
   document.getElementById('histBuscarMateria').style.display = '';
@@ -558,6 +590,8 @@ function _uiEstadoLista() {
 }
 
 function _uiEstadoDetalle() {
+  _histVista = 'detalle';
+  _uiBotonesLista(true);
   document.getElementById('histFiltros').style.display = 'flex';
   document.getElementById('histBtnVolver').style.display = '';
   document.getElementById('histBuscarMateria').style.display = 'none';

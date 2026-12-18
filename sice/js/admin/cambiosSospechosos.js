@@ -1,0 +1,399 @@
+// cambiosSospechosos.js
+// Vista "Solo sospechosos" del Historial de Cambios: todos los cambios sospechosos
+// de la escuela, filtrables por carrera, coordinador y materia.
+//
+// Lecturas: la primera vez recorre todo registroCambios y guarda los sospechosos en
+// cambiosSospechosos/parte_N (+ doc 'control'). Después solo lee los registros nuevos.
+// NO guardar esto en config/: esa colección es de lectura pública.
+// cambiosSospechosos no tiene regla propia → solo superadmin. Borrarla es seguro (se rehace).
+
+const SOSP_VERSION   = 1;     // subir si cambia lo que se guarda → se rehace todo
+const SOSP_POR_PARTE = 400;   // registros por documento (límite de Firestore: 1 MB)
+const SOSP_PAGINA    = 1000;  // registros leídos por consulta
+const SOSP_FILAS     = 200;   // filas visibles en la tabla
+
+const SOSP_MOTIVOS = {
+  parcial:  'Parcial subió',
+  falta:    'Falta bajó',
+  aprobado: 'Pasó a aprobado'
+};
+
+let _sospItems    = null;   // registros compactos, del más viejo al más nuevo
+let _sospControl  = null;   // { version, ultimaFecha, total }
+let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
+let _sospCargando = false;
+let _sospFiltros  = { carrera: null, operador: null, materia: null, motivo: null };
+let _sospLimite   = SOSP_FILAS;
+
+// ─── Abrir ───────────────────────────────────────────────────────────────────
+
+async function mostrarSospechosos() {
+  _histVista = 'sospechosos';
+  _uiEstadoSospechosos();
+  _sospFiltros = { carrera: null, operador: null, materia: null, motivo: null };
+  _sospLimite  = SOSP_FILAS;
+  document.getElementById('histTabla').innerHTML = '';
+  _sospMensaje('Buscando cambios nuevos...');
+
+  if (_sospCargando) return; // la carga en curso pinta al terminar
+  _sospCargando = true;
+  let aviso = '';
+
+  try {
+    if (!_sospCarreras) await _sospCargarCarreras();
+    if (!_sospItems || !_sospControl) await _sospCargarGuardados();
+
+    if (!_sospControl && !confirm(
+      'Es la primera vez: se leerán todos los cambios registrados para encontrar los sospechosos.\n' +
+      'Después solo se leerán los nuevos.\n\n¿Continuar?')) {
+      _sospItems = null;
+      if (_histVista === 'sospechosos') volverALista();
+      return;
+    }
+
+    aviso = await _sospLeerNuevos();
+    if (_histVista === 'sospechosos') renderSospechosos(aviso);
+  } catch (e) {
+    console.error('Error al cargar sospechosos:', e);
+    _sospItems = null;
+    _sospControl = null;
+    _sospMensaje('Error al cargar: ' + _sospEsc(e.message), '#d32f2f');
+  } finally {
+    _sospCargando = false;
+  }
+}
+
+function _sospMensaje(html, color) {
+  if (_histVista !== 'sospechosos') return;
+  document.getElementById('histStats').innerHTML =
+    `<div style="text-align:center;padding:30px;color:${color || '#999'};">${html}</div>`;
+}
+
+// ─── Datos ───────────────────────────────────────────────────────────────────
+
+async function _sospCargarCarreras() {
+  const snap = await db.collection('carreras').get();
+  const mapa = {};
+  snap.forEach(doc => {
+    const c = doc.data();
+    mapa[doc.id] = { nombre: c.nombre || doc.id, tieneExamenFinal: c.tieneExamenFinal === true };
+  });
+  _sospCarreras = mapa;
+}
+
+async function _sospCargarGuardados() {
+  const snap = await db.collection('cambiosSospechosos').get();
+  const partes = {};
+  let control = null;
+  snap.forEach(doc => {
+    if (doc.id === 'control') control = doc.data();
+    else partes[doc.id] = doc.data().datos;
+  });
+
+  if (!control || control.version !== SOSP_VERSION) {
+    _sospControl = null;
+    _sospItems = [];
+    return;
+  }
+
+  const items = [];
+  const nPartes = Math.ceil(control.total / SOSP_POR_PARTE);
+  for (let n = 0; n < nPartes; n++) {
+    // Si falta una parte, se rehace todo
+    if (!partes['parte_' + n]) { _sospControl = null; _sospItems = []; return; }
+    items.push(...JSON.parse(partes['parte_' + n]));
+  }
+  // Si un guardado anterior quedó a medias, lo que sobra se vuelve a leer
+  _sospItems = items.slice(0, control.total);
+  _sospControl = control;
+}
+
+// Lee los registros posteriores a la última fecha revisada y guarda los sospechosos.
+// Devuelve un aviso si no se pudo guardar (los datos en pantalla sí están completos).
+async function _sospLeerNuevos() {
+  const nuevos = [];
+  let revisados = 0;
+  let ultimoDoc = null;
+
+  while (true) {
+    let q = db.collection('registroCambios').orderBy('fechaCambio');
+    if (ultimoDoc) q = q.startAfter(ultimoDoc);
+    else if (_sospControl && _sospControl.ultimaFecha) q = q.startAfter(_sospControl.ultimaFecha);
+
+    const snap = await q.limit(SOSP_PAGINA).get();
+    snap.forEach(doc => {
+      const d = doc.data();
+      if (_esSospechoso(d.antes, d.despues)) nuevos.push(_sospCompactar(doc.id, d));
+    });
+    revisados += snap.size;
+    if (snap.size > 0) ultimoDoc = snap.docs[snap.size - 1];
+    if (snap.size < SOSP_PAGINA) break;
+    _sospMensaje(`Revisando registros... ${revisados}`);
+  }
+
+  if (!ultimoDoc && _sospControl) return '';
+
+  const primeraParte = Math.floor(_sospItems.length / SOSP_POR_PARTE);
+  _sospItems = _sospItems.concat(nuevos);
+  _sospControl = {
+    version: SOSP_VERSION,
+    ultimaFecha: ultimoDoc ? ultimoDoc.data().fechaCambio : null,
+    total: _sospItems.length
+  };
+
+  try {
+    const col = db.collection('cambiosSospechosos');
+    if (nuevos.length > 0) {
+      for (let n = primeraParte; n * SOSP_POR_PARTE < _sospItems.length; n++) {
+        const parte = _sospItems.slice(n * SOSP_POR_PARTE, (n + 1) * SOSP_POR_PARTE);
+        await col.doc('parte_' + n).set({ datos: JSON.stringify(parte) });
+      }
+    }
+    // El control va al final: si algo falla antes, la próxima vez se repite sin duplicar
+    await col.doc('control').set(_sospControl);
+    return '';
+  } catch (e) {
+    console.error('No se pudo guardar cambiosSospechosos:', e);
+    // Descartar lo guardado en memoria para releer del servidor la próxima vez
+    _sospControl = null;
+    return 'No se pudo guardar el avance (' + e.message + '). La próxima vez se volverán a leer los registros.';
+  }
+}
+
+function _sospCompactar(id, d) {
+  return {
+    id,
+    fecha: d.fechaCambio && d.fechaCambio.toMillis ? d.fechaCambio.toMillis() : 0,
+    alumnoId: d.alumnoId || null,   alumno: d.alumnoNombre || null,
+    materiaId: d.materiaId || null, materia: d.materiaNombre || null,
+    carrera: d.carreraId || null,
+    periodo: d.periodo || null,
+    uid: d.cambiadoPor || null,     operador: d.cambiadoPorNombre || null,
+    rol: d.cambiadoPorRol || null,
+    antes: d.antes, despues: d.despues
+  };
+}
+
+// ─── Análisis ────────────────────────────────────────────────────────────────
+
+// Por qué es sospechoso. El cruce de 7.5 solo cuenta en carreras con examen final.
+function _sospMotivos(it, tieneExamenFinal) {
+  const a = it.antes || {}, d = it.despues || {};
+  const num = v => typeof v === 'number';
+  const motivos = [];
+
+  const pa = a.parciales || {}, pd = d.parciales || {};
+  if (['parcial1', 'parcial2', 'parcial3'].some(k => num(pa[k]) && num(pd[k]) && pd[k] > pa[k])) {
+    motivos.push('parcial');
+  }
+  const fa = a.faltas || {}, fd = d.faltas || {};
+  if (['falta1', 'falta2', 'falta3'].some(k => num(fa[k]) && num(fd[k]) && fd[k] < fa[k])) {
+    motivos.push('falta');
+  }
+  if (num(a.promedio) && num(d.promedio)) {
+    const cruza = u => a.promedio < u && d.promedio >= u;
+    if (cruza(6) || (tieneExamenFinal && cruza(7.5))) motivos.push('aprobado');
+  }
+  return motivos;
+}
+
+// Completa nombres/carrera que Boleta Global pudo guardar vacíos o como ID,
+// usando otros registros del mismo alumno o materia.
+function _sospPreparar(items, carreras) {
+  const alumnos = {}, materias = {}, carreraDeMat = {}, operadores = {};
+  items.forEach(it => {
+    if (it.alumno && it.alumno !== it.alumnoId) alumnos[it.alumnoId] = it.alumno;
+    if (it.materia && it.materia !== it.materiaId) materias[it.materiaId] = it.materia;
+    if (it.carrera) carreraDeMat[it.materiaId] = it.carrera;
+    if (it.operador) operadores[it.uid] = it.operador;
+  });
+  return items.map(it => {
+    const carrera = it.carrera || carreraDeMat[it.materiaId] || 'Sin carrera';
+    const info = carreras[carrera];
+    return {
+      ...it,
+      carrera,
+      carreraNombre:  info ? info.nombre : carrera,
+      alumnoNombre:   alumnos[it.alumnoId] || it.alumno || '—',
+      materiaNombre:  materias[it.materiaId] || it.materia || 'Sin materia',
+      operadorNombre: operadores[it.uid] || 'Desconocido',
+      claveMateria:   it.materiaId || it.materia || 'Sin materia',
+      claveOperador:  it.uid || 'Desconocido',
+      motivos: _sospMotivos(it, !!(info && info.tieneExamenFinal))
+    };
+  }).filter(it => it.motivos.length > 0);
+}
+
+// Aplica los filtros activos; "excepto" deja fuera uno para poder contar sus opciones
+function _sospFiltrar(datos, f, excepto) {
+  return datos.filter(it =>
+    (excepto === 'carrera'  || !f.carrera  || it.carrera === f.carrera) &&
+    (excepto === 'operador' || !f.operador || it.claveOperador === f.operador) &&
+    (excepto === 'materia'  || !f.materia  || it.claveMateria === f.materia) &&
+    (excepto === 'motivo'   || !f.motivo   || it.motivos.includes(f.motivo)));
+}
+
+function _sospContar(datos, clave, etiqueta, detalle) {
+  const grupos = {};
+  datos.forEach(it => {
+    const k = it[clave];
+    if (!grupos[k]) grupos[k] = { clave: k, etiqueta: etiqueta(it), detalle: detalle(it), n: 0 };
+    grupos[k].n++;
+  });
+  return Object.values(grupos)
+    .sort((a, b) => b.n - a.n || String(a.etiqueta).localeCompare(String(b.etiqueta), 'es'));
+}
+
+// ─── Render ──────────────────────────────────────────────────────────────────
+
+function _sospEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function _sospRol(rol) {
+  return { coordinador: 'Coordinador', controlEscolar: 'Ctrl. Escolar', admin: 'Admin',
+    coordinadorAcademia: 'Coord. Academia' }[rol] || rol || '';
+}
+
+// Tocar una opción filtra; tocarla otra vez quita el filtro
+function sospFiltrarPor(el) {
+  const campo = el.dataset.campo;
+  const valor = decodeURIComponent(el.dataset.valor);
+  _sospFiltros[campo] = _sospFiltros[campo] === valor ? null : valor;
+  _sospLimite = SOSP_FILAS;
+  renderSospechosos();
+}
+
+function sospLimpiarFiltros() {
+  _sospFiltros = { carrera: null, operador: null, materia: null, motivo: null };
+  _sospLimite = SOSP_FILAS;
+  renderSospechosos();
+}
+
+function sospVerMas() {
+  _sospLimite += SOSP_FILAS;
+  renderSospechosos();
+}
+
+function _sospTarjeta(titulo, campo, opciones, color) {
+  const sel = _sospFiltros[campo];
+  return `
+    <div style="flex:1 1 260px;min-width:0;border:1px solid #e0e0e0;border-radius:10px;overflow:hidden;">
+      <div style="background:${color};color:white;padding:8px 12px;font-size:0.8rem;font-weight:700;">
+        ${titulo} <span style="opacity:0.8;font-weight:400;">(${opciones.length})</span>
+      </div>
+      <div style="max-height:210px;overflow-y:auto;">
+        ${opciones.length === 0 ? '<div style="padding:14px;color:#aaa;font-size:0.82rem;">Sin resultados.</div>' : ''}
+        ${opciones.map(o => {
+          const activo = o.clave === sel;
+          return `
+          <button type="button" data-campo="${campo}" data-valor="${encodeURIComponent(o.clave)}"
+            onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
+            style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;
+              padding:8px 12px;border:none;border-bottom:1px solid #f0f0f0;cursor:pointer;text-align:left;
+              font:inherit;background:${activo ? '#fff3e0' : 'white'};
+              box-shadow:${activo ? 'inset 4px 0 0 ' + color : 'none'};">
+            <span style="min-width:0;">
+              <span style="display:block;color:#333;font-size:0.84rem;font-weight:${activo ? 700 : 500};">${_sospEsc(o.etiqueta)}</span>
+              ${o.detalle ? `<span style="display:block;color:#777;font-size:0.72rem;">${_sospEsc(o.detalle)}</span>` : ''}
+            </span>
+            <span style="background:${color};color:white;padding:2px 9px;border-radius:10px;
+              font-weight:700;font-size:0.74rem;flex-shrink:0;">${o.n}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function renderSospechosos(aviso) {
+  const todos = _sospPreparar(_sospItems || [], _sospCarreras || {});
+  const f = _sospFiltros;
+  const visibles = _sospFiltrar(todos, f).sort((a, b) => b.fecha - a.fecha);
+
+  const carreras = _sospContar(_sospFiltrar(todos, f, 'carrera'), 'carrera',
+    it => it.carreraNombre, it => it.carreraNombre !== it.carrera ? it.carrera : '');
+  const operadores = _sospContar(_sospFiltrar(todos, f, 'operador'), 'claveOperador',
+    it => it.operadorNombre, it => _sospRol(it.rol));
+  const materias = _sospContar(_sospFiltrar(todos, f, 'materia'), 'claveMateria',
+    it => it.materiaNombre, it => it.carrera);
+
+  const baseMotivo = _sospFiltrar(todos, f, 'motivo');
+  const hayFiltro = Object.values(f).some(Boolean);
+
+  // Conservar el scroll de las listas al filtrar
+  const cont = document.getElementById('histStats');
+  const scrolls = [...cont.querySelectorAll('[style*="max-height:210px"]')].map(e => e.scrollTop);
+
+  cont.innerHTML = `
+    ${aviso ? `<div style="background:#fff3e0;color:#bf360c;padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.84rem;">${_sospEsc(aviso)}</div>` : ''}
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+      <span style="background:#e65100;color:white;padding:6px 14px;border-radius:8px;font-size:0.9rem;font-weight:700;">
+        ⚠ ${visibles.length}${hayFiltro ? ' de ' + todos.length : ''} sospechosos
+      </span>
+      ${Object.entries(SOSP_MOTIVOS).map(([k, label]) => {
+        const activo = f.motivo === k;
+        return `<button type="button" data-campo="motivo" data-valor="${k}" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
+          style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
+            border:1px solid #e65100;background:${activo ? '#e65100' : 'white'};color:${activo ? 'white' : '#bf360c'};">
+          ${label} (${baseMotivo.filter(it => it.motivos.includes(k)).length})</button>`;
+      }).join('')}
+      ${hayFiltro ? `<button type="button" onclick="sospLimpiarFiltros()"
+        style="margin-left:auto;padding:5px 12px;border-radius:8px;font-size:0.8rem;font-weight:600;cursor:pointer;
+          border:1px solid #ccc;background:#f5f5f5;color:#555;">Quitar filtros</button>` : ''}
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;">
+      ${_sospTarjeta('Por carrera', 'carrera', carreras, '#bf360c')}
+      ${_sospTarjeta('Por coordinador / operador', 'operador', operadores, '#7b1fa2')}
+      ${_sospTarjeta('Por materia', 'materia', materias, '#1565c0')}
+    </div>`;
+  cont.querySelectorAll('[style*="max-height:210px"]').forEach((e, i) => { e.scrollTop = scrolls[i] || 0; });
+
+  _sospRenderTabla(visibles);
+}
+
+function _sospRenderTabla(visibles) {
+  const tabla = document.getElementById('histTabla');
+  if (visibles.length === 0) {
+    tabla.innerHTML = '<div style="text-align:center;padding:30px;color:#999;">No hay cambios sospechosos.</div>';
+    return;
+  }
+
+  const th = t => `<th style="padding:9px 10px;text-align:left;color:#555;font-weight:700;border-bottom:2px solid #e0e0e0;">${t}</th>`;
+  const td = 'padding:8px 10px;vertical-align:top;';
+  const filas = visibles.slice(0, _sospLimite).map((it, i) => {
+    const fecha = new Date(it.fecha);
+    const deCaptura = _esRegistroCalif(it);
+    return `
+      <tr style="border-bottom:1px solid #f0f0f0;background:${i % 2 ? '#fafafa' : 'white'};">
+        <td style="${td}color:#666;white-space:nowrap;">
+          ${fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })}
+          <div style="color:#888;font-size:0.72rem;">${fecha.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
+        </td>
+        <td style="${td}font-weight:600;color:#333;">${_sospEsc(it.alumnoNombre)}</td>
+        <td style="${td}color:#333;">${_sospEsc(it.materiaNombre)}
+          <div style="color:#777;font-size:0.72rem;">${_sospEsc(it.carrera)}</div></td>
+        <td style="${td}color:#333;">${_sospEsc(it.operadorNombre)}
+          <div style="color:#777;font-size:0.72rem;">${_sospEsc(_sospRol(it.rol))}</div></td>
+        <td style="${td}line-height:1.7;">
+          ${deCaptura ? _diffCalifFaltas(it.antes, it.despues) : _diffBoletaGlobal(it.antes, it.despues)}
+          ${deCaptura ? '' : '<div style="color:#777;font-size:0.72rem;">Desde Boleta Global</div>'}
+        </td>
+        <td style="${td}color:#bf360c;font-size:0.76rem;font-weight:600;">${it.motivos.map(m => SOSP_MOTIVOS[m]).join('<br>')}</td>
+      </tr>`;
+  }).join('');
+
+  tabla.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+      <thead><tr style="background:#f5f5f5;position:sticky;top:0;z-index:1;">
+        ${['Fecha', 'Alumno', 'Materia', 'Quién cambió', 'Cambio', 'Motivo'].map(th).join('')}
+      </tr></thead>
+      <tbody>${filas}</tbody>
+    </table>
+    ${visibles.length > _sospLimite ? `
+      <div style="text-align:center;padding:12px;">
+        <button type="button" onclick="sospVerMas()"
+          style="padding:7px 18px;border:1px solid #bf360c;border-radius:8px;background:white;color:#bf360c;font-weight:600;cursor:pointer;">
+          Ver más (faltan ${visibles.length - _sospLimite})</button>
+      </div>` : ''}`;
+}
