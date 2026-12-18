@@ -4378,7 +4378,8 @@ async function guardarTodasCalificacionesCoord() {
                     parciales:      existingData.parciales      || {},
                     faltas:         existingData.faltas          || {},
                     promedio:       existingData.promedio        ?? null,
-                    extraordinario: existingData.extraordinario  ?? null
+                    extraordinario: existingData.extraordinario  ?? null,
+                    ets:            existingData.ets             ?? null
                 },
                 despues: {
                     parciales:      { parcial1, parcial2, parcial3 },
@@ -4386,7 +4387,10 @@ async function guardarTodasCalificacionesCoord() {
                     promedio:       updateData.promedio,
                     extraordinario: updateData.extraordinario !== undefined
                                       ? updateData.extraordinario
-                                      : (existingData.extraordinario ?? null)
+                                      : (existingData.extraordinario ?? null),
+                    ets:            updateData.ets !== undefined
+                                      ? updateData.ets
+                                      : (existingData.ets ?? null)
                 },
                 usuario: usuarioActual
             });

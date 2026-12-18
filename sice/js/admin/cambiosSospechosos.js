@@ -24,11 +24,13 @@ let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
 let _sospFiltros  = { carrera: null, operador: null, materia: null, motivo: null };
 let _sospLimite   = SOSP_FILAS;
+let _sospArchivo  = null;   // { titulo, items } cuando se ve una limpieza de la bitácora
 
 // ─── Abrir ───────────────────────────────────────────────────────────────────
 
 async function mostrarSospechosos() {
   _histVista = 'sospechosos';
+  _sospArchivo = null;
   _uiEstadoSospechosos();
   _sospFiltros = { carrera: null, operador: null, materia: null, motivo: null };
   _sospLimite  = SOSP_FILAS;
@@ -178,6 +180,7 @@ function _sospCompactar(id, d) {
 
 // Por qué es sospechoso. El cruce de 7.5 solo cuenta en carreras con examen final.
 function _sospMotivos(it, tieneExamenFinal) {
+  if (!_cambioReal(it.antes, it.despues)) return [];
   const a = it.antes || {}, d = it.despues || {};
   const num = v => typeof v === 'number';
   const motivos = [];
@@ -307,7 +310,7 @@ function _sospTarjeta(titulo, campo, opciones, color) {
 }
 
 function renderSospechosos(aviso) {
-  const todos = _sospPreparar(_sospItems || [], _sospCarreras || {});
+  const todos = _sospPreparar((_sospArchivo ? _sospArchivo.items : _sospItems) || [], _sospCarreras || {});
   const f = _sospFiltros;
   const visibles = _sospFiltrar(todos, f).sort((a, b) => b.fecha - a.fecha);
 
@@ -325,7 +328,18 @@ function renderSospechosos(aviso) {
   const cont = document.getElementById('histStats');
   const scrolls = [...cont.querySelectorAll('[style*="max-height:210px"]')].map(e => e.scrollTop);
 
+  const btn = (texto, fn) => `<button type="button" onclick="${fn}"
+    style="padding:6px 12px;border:1px solid #ccc;border-radius:8px;background:#f5f5f5;color:#444;
+      font-size:0.8rem;font-weight:600;cursor:pointer;">${texto}</button>`;
+
   cont.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      ${_sospArchivo
+        ? `<strong style="color:#555;font-size:0.86rem;">Bitácora: ${_sospEsc(_sospArchivo.titulo)}</strong>
+           ${btn('Volver a los actuales', 'mostrarSospechosos()')}`
+        : btn('Limpiar antiguos', 'limpiarCambiosAntiguos()')}
+      ${btn('Bitácora de limpiezas', 'mostrarBitacoraLimpiezas()')}
+    </div>
     ${aviso ? `<div style="background:#fff3e0;color:#bf360c;padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.84rem;">${_sospEsc(aviso)}</div>` : ''}
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
       <span style="background:#e65100;color:white;padding:6px 14px;border-radius:8px;font-size:0.9rem;font-weight:700;">
@@ -396,4 +410,181 @@ function _sospRenderTabla(visibles) {
           style="padding:7px 18px;border:1px solid #bf360c;border-radius:8px;background:white;color:#bf360c;font-weight:600;cursor:pointer;">
           Ver más (faltan ${visibles.length - _sospLimite})</button>
       </div>` : ''}`;
+}
+
+// ─── Limpieza de registros antiguos ──────────────────────────────────────────
+// Descarga un JSON con todo lo que se va a borrar, guarda la bitácora (con sus
+// sospechosos) en cambiosBitacora/{id} + subcolección partes, y borra de registroCambios.
+// No toca calificaciones.
+
+async function limpiarCambiosAntiguos() {
+  if (_sospCargando || !_sospControl || !_sospItems) {
+    alert('Los datos no están listos. Cierra el historial, ábrelo de nuevo e intenta otra vez.');
+    return;
+  }
+  const resp = prompt('¿Cuántos meses quieres CONSERVAR?\nLo más viejo se pasa a la bitácora y se borra.', '6');
+  if (resp === null) return;
+  const meses = Number(resp);
+  if (!Number.isInteger(meses) || meses < 1) { alert('Escribe un número entero de meses (mínimo 1).'); return; }
+
+  const corte = new Date();
+  corte.setHours(0, 0, 0, 0);
+  const dia = corte.getDate();
+  corte.setMonth(corte.getMonth() - meses);
+  if (corte.getDate() !== dia) corte.setDate(0); // p. ej. 31 de agosto - 6 → fin de febrero
+  const corteTxt = corte.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
+
+  _sospCargando = true;
+  let aviso = '';
+  try {
+    document.getElementById('histTabla').innerHTML = '';
+
+    // 1. Leer lo antiguo
+    const docs = [];
+    while (true) {
+      let q = db.collection('registroCambios').where('fechaCambio', '<', corte).orderBy('fechaCambio');
+      if (docs.length) q = q.startAfter(docs[docs.length - 1]);
+      const snap = await q.limit(SOSP_PAGINA).get();
+      docs.push(...snap.docs);
+      _sospMensaje(`Leyendo registros antiguos... ${docs.length}`);
+      if (snap.size < SOSP_PAGINA) break;
+    }
+    if (docs.length === 0) { alert(`No hay registros anteriores al ${corteTxt}.`); return; }
+
+    // 2. Copia completa en la computadora
+    const id = 'limpieza_' + Date.now();
+    _sospDescargarJSON(id + '.json', docs.map(d => {
+      const x = d.data();
+      return { id: d.id, ...x, fechaCambio: x.fechaCambio.toDate().toISOString() };
+    }));
+
+    const viejos  = _sospItems.filter(it => it.fecha < corte.getTime());
+    const quedan  = _sospItems.filter(it => it.fecha >= corte.getTime());
+    const nSosp   = _sospPreparar(viejos, _sospCarreras).length;
+    const conf = prompt(
+      `Se van a borrar ${docs.length} registros anteriores al ${corteTxt}.\n` +
+      `Sus ${nSosp} sospechosos quedan guardados en la bitácora.\n` +
+      `Las calificaciones no se tocan.\n\n` +
+      `Revisa que se haya descargado ${id}.json y escribe LIMPIAR para continuar.`);
+    if (conf === null || conf.trim().toUpperCase() !== 'LIMPIAR') {
+      alert('No se borró nada.');
+      return;
+    }
+
+    // 3. Bitácora y lista actual en un solo lote: o se guarda todo, o nada
+    _sospMensaje('Guardando bitácora...');
+    const u = firebase.auth().currentUser;
+    const bitRef = db.collection('cambiosBitacora').doc(id);
+    const col = db.collection('cambiosSospechosos');
+    const control = { ..._sospControl, total: quedan.length };
+    const lote = db.batch();
+    lote.set(bitRef, {
+      fecha: firebase.firestore.FieldValue.serverTimestamp(),
+      corte, meses, registros: docs.length, sospechosos: nSosp,
+      uid: u ? u.uid : null, estado: 'borrando'
+    });
+    _sospPartes(viejos).forEach((datos, n) => lote.set(bitRef.collection('partes').doc('parte_' + n), { datos, n }));
+    const partes = _sospPartes(quedan);
+    partes.forEach((datos, n) => lote.set(col.doc('parte_' + n), { datos }));
+    for (let n = partes.length; n < Math.ceil(_sospItems.length / SOSP_POR_PARTE); n++) lote.delete(col.doc('parte_' + n));
+    lote.set(col.doc('control'), control);
+    lote.delete(db.collection('config').doc('cambiosResumen')); // sus conteos ya no valen
+    await lote.commit();
+    _sospItems = quedan;
+    _sospControl = control;
+    _histResumen = null;
+
+    // 4. Borrar los registros
+    let borrados = 0;
+    try {
+      for (let i = 0; i < docs.length; i += 400) {
+        const grupo = docs.slice(i, i + 400);
+        const b = db.batch();
+        grupo.forEach(d => b.delete(d.ref));
+        await b.commit();
+        borrados += grupo.length;
+        _sospMensaje(`Borrando... ${borrados} de ${docs.length}`);
+      }
+      await bitRef.update({ estado: 'completa' });
+      alert(`Limpieza terminada: ${borrados} registros borrados.`);
+    } catch (e) {
+      console.error('Limpieza incompleta:', e);
+      aviso = `Se borraron ${borrados} de ${docs.length} registros (${e.message}). ` +
+        'La bitácora sí quedó guardada; repite la limpieza para borrar el resto.';
+    }
+  } catch (e) {
+    console.error('Error en la limpieza:', e);
+    aviso = 'No se pudo hacer la limpieza y no se borró nada: ' + e.message;
+  } finally {
+    _sospCargando = false;
+    if (_histVista === 'sospechosos') renderSospechosos(aviso);
+    else if (aviso) alert(aviso);
+  }
+}
+
+function _sospPartes(items) {
+  const partes = [];
+  for (let i = 0; i < items.length; i += SOSP_POR_PARTE) {
+    partes.push(JSON.stringify(items.slice(i, i + SOSP_POR_PARTE)));
+  }
+  return partes;
+}
+
+function _sospDescargarJSON(nombre, datos) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(datos)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// ─── Bitácora ────────────────────────────────────────────────────────────────
+
+async function mostrarBitacoraLimpiezas() {
+  if (_sospCargando) return;
+  document.getElementById('histTabla').innerHTML = '';
+  _sospMensaje('Cargando bitácora...');
+  try {
+    const snap = await db.collection('cambiosBitacora').orderBy('fecha', 'desc').get();
+    if (_histVista !== 'sospechosos') return;
+    const f = t => t.toDate().toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+    document.getElementById('histStats').innerHTML = `
+      <button type="button" onclick="mostrarSospechosos()"
+        style="padding:6px 12px;border:1px solid #ccc;border-radius:8px;background:#f5f5f5;color:#444;
+          font-size:0.8rem;font-weight:600;cursor:pointer;margin-bottom:12px;">Volver a los actuales</button>
+      ${snap.empty ? '<p style="color:#777;">Todavía no se ha hecho ninguna limpieza.</p>' : ''}
+      ${snap.docs.map(doc => {
+        const b = doc.data();
+        const titulo = `cambios anteriores al ${f(b.corte)}`;
+        return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+            padding:12px 14px;border:1px solid #e0e0e0;border-radius:10px;margin-bottom:8px;">
+          <div>
+            <div style="font-weight:700;color:#333;font-size:0.88rem;">Limpieza del ${f(b.fecha)}</div>
+            <div style="color:#777;font-size:0.78rem;">${titulo} · ${b.registros} registros · ${b.sospechosos} sospechosos${b.estado === 'completa' ? '' : ' · borrado incompleto'}</div>
+          </div>
+          <button type="button" data-id="${doc.id}" data-titulo="${titulo}" onclick="verLimpieza(this)"
+            style="padding:6px 14px;border:1px solid #bf360c;border-radius:8px;background:white;color:#bf360c;
+              font-size:0.8rem;font-weight:600;cursor:pointer;">Ver sospechosos</button>
+        </div>`;
+      }).join('')}`;
+  } catch (e) {
+    _sospMensaje('Error al cargar la bitácora: ' + _sospEsc(e.message), '#d32f2f');
+  }
+}
+
+async function verLimpieza(el) {
+  const { id, titulo } = el.dataset;
+  _sospMensaje('Cargando...');
+  try {
+    const snap = await db.collection('cambiosBitacora').doc(id).collection('partes').orderBy('n').get();
+    if (_histVista !== 'sospechosos') return;
+    _sospArchivo = { titulo, items: snap.docs.flatMap(d => JSON.parse(d.data().datos)) };
+    sospLimpiarFiltros();
+  } catch (e) {
+    _sospMensaje('Error al cargar: ' + _sospEsc(e.message), '#d32f2f');
+  }
 }

@@ -191,6 +191,7 @@ async function seleccionarMateria(nombre) {
   document.getElementById('histTabla').innerHTML = '';
 
   try {
+    if (!_sospCarreras) await _sospCargarCarreras();
     const snap = await db.collection('registroCambios')
       .where('materiaNombre', '==', nombre)
       .get();
@@ -198,11 +199,7 @@ async function seleccionarMateria(nombre) {
     _histDetalleDatos = [];
     snap.forEach(doc => {
       const d = { id: doc.id, ...doc.data() };
-      // Excluir null→algo
-      const antP = (d.antes  && d.antes.promedio  !== undefined) ? d.antes.promedio  : null;
-      const desP = (d.despues && d.despues.promedio !== undefined) ? d.despues.promedio : null;
-      if (antP === null && desP !== null) return;
-      _histDetalleDatos.push(d);
+      if (_cambioReal(d.antes, d.despues)) _histDetalleDatos.push(d);
     });
 
     // Ordenar por fecha desc sin índice compuesto
@@ -227,6 +224,20 @@ function _esRegistroCalif(d) {
   return d.antes && d.antes.parciales !== undefined;
 }
 
+// Cambio real = se modificó algo que YA estaba capturado. No cuentan: guardar sin cambiar
+// nada, capturar por primera vez, ni extraordinario/ETS. En la captura del coordinador el
+// promedio se ignora porque es consecuencia (sube solo al capturar el siguiente parcial).
+function _cambioReal(antes, despues) {
+  const a = antes || {}, d = despues || {};
+  const vacio = v => v === null || v === undefined || v === '';
+  const cambio = (x, y) => !vacio(x) && String(x) !== String(vacio(y) ? '' : y);
+  if (a.parciales === undefined) return cambio(a.promedio, d.promedio); // Boleta Global
+  const pd = d.parciales || {}, fa = a.faltas || {}, fd = d.faltas || {};
+  return ['parcial1', 'parcial2', 'parcial3'].some(k => cambio((a.parciales || {})[k], pd[k])) ||
+    ['falta1', 'falta2', 'falta3'].some(k => cambio(fa[k], fd[k]));
+}
+
+// Criterio amplio para guardar en cambiosSospechosos; al mostrar se afina con _sospMotivos
 function _esSospechoso(antes, despues) {
   if (!antes || !despues) return false;
 
@@ -309,17 +320,6 @@ function _diffCalifFaltas(antes, despues) {
     );
   }
 
-  // Extraordinario
-  const ea = antes.extraordinario ?? null, ed = despues.extraordinario ?? null;
-  if (String(ea) !== String(ed)) {
-    filas.push(
-      `<span style="font-size:0.78rem;">` +
-      `<strong style="color:#888;">Extra</strong> ` +
-      `<span style="color:#aaa;">${ea ?? '—'}</span> → <strong style="color:#555;">${ed ?? '—'}</strong>` +
-      `</span>`
-    );
-  }
-
   // Promedio resultante
   const ap = antes.promedio, dp = despues.promedio;
   if (String(ap) !== String(dp)) {
@@ -362,9 +362,10 @@ function _diffBoletaGlobal(antes, despues) {
 // ─── Render detalle ───────────────────────────────────────────────────────────
 
 function renderHistDetalle() {
-  // Solo registros del panel de calificaciones (tienen parciales/faltas)
-  const califDatos = _histDetalleDatos.filter(_esRegistroCalif);
-  const sospechosos = califDatos.filter(d => _esSospechoso(d.antes, d.despues));
+  // Incluye la captura del coordinador y Boleta Global
+  const califDatos = _histDetalleDatos;
+  const esSosp = d => _sospMotivos(d, !!(_sospCarreras[d.carreraId] || {}).tieneExamenFinal).length > 0;
+  const sospechosos = califDatos.filter(esSosp);
 
   const mostrar = _histSoloSospechosos ? sospechosos : califDatos;
 
@@ -437,7 +438,7 @@ function renderHistDetalle() {
       </thead>
       <tbody>
         ${mostrar.map((d, i) => {
-          const sosp = _esSospechoso(d.antes, d.despues);
+          const sosp = esSosp(d);
           const rowBg = sosp ? '#fff8f0' : (i%2===1 ? '#fafafa' : '');
           const borderL = sosp ? 'border-left:3px solid #e65100;' : '';
           return `
@@ -458,7 +459,8 @@ function renderHistDetalle() {
               <div style="font-weight:600;color:#333;font-size:0.82rem;">${d.cambiadoPorNombre || '—'}</div>
               <div style="margin-top:3px;">${rolChip(d.cambiadoPorRol)}</div>
             </td>
-            <td style="padding:8px 10px;vertical-align:top;line-height:1.7;">${_diffCalifFaltas(d.antes, d.despues)}</td>
+            <td style="padding:8px 10px;vertical-align:top;line-height:1.7;">${_esRegistroCalif(d) ? _diffCalifFaltas(d.antes, d.despues)
+              : _diffBoletaGlobal(d.antes, d.despues) + '<div style="color:#777;font-size:0.72rem;">Desde Boleta Global</div>'}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -485,7 +487,7 @@ function volverALista() {
 }
 
 // ─── Recalcular resumen ───────────────────────────────────────────────────────
-// Lee TODO registroCambios una sola vez, aplica el filtro null→algo,
+// Lee TODO registroCambios una sola vez, cuenta solo los cambios reales (_cambioReal),
 // guarda el resumen en config/cambiosResumen.
 
 async function recalcularResumen() {
@@ -512,10 +514,7 @@ async function recalcularResumen() {
     snap.forEach(doc => {
       totalBruto++;
       const d = doc.data();
-      // Excluir null→algo
-      const antP = (d.antes  && d.antes.promedio  !== undefined) ? d.antes.promedio  : null;
-      const desP = (d.despues && d.despues.promedio !== undefined) ? d.despues.promedio : null;
-      if (antP === null && desP !== null) return;
+      if (!_cambioReal(d.antes, d.despues)) return;
 
       total++;
       const c   = d.carreraId         || 'Sin carrera';

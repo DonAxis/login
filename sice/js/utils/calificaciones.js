@@ -167,8 +167,20 @@ function redondearCalificacion(cal) {
 }
 
 /**
- * Registra un cambio de calificación en historialCalificaciones (tipo: 'cambio').
- * Se distingue de los registros de archivo de fin de periodo (tipo: 'archivo').
+ * true si algún campo de la calificación es distinto entre "antes" y "despues".
+ * null, undefined y '' cuentan como lo mismo; 8 y '8' también.
+ */
+function hayCambioCalificacion(antes, despues) {
+  const norm = v => (v === null || v === undefined) ? '' : String(v);
+  const a = antes || {}, d = despues || {};
+  const distinto = (x, y, claves) => claves.some(k => norm((x || {})[k]) !== norm((y || {})[k]));
+  return distinto(a, d, ['promedio', 'extraordinario', 'ets', 'acreditacion', 'periodoAcademico']) ||
+    distinto(a.parciales, d.parciales, ['parcial1', 'parcial2', 'parcial3']) ||
+    distinto(a.faltas, d.faltas, ['falta1', 'falta2', 'falta3']);
+}
+
+/**
+ * Registra un cambio de calificación en registroCambios. Si nada cambió, no escribe.
  * Falla silenciosamente para no interrumpir el flujo principal.
  *
  * @param {object} opts
@@ -187,6 +199,7 @@ async function registrarCambioCalificacion({
   docId, alumnoId, alumnoNombre, materiaId, materiaNombre,
   carreraId, periodo, antes, despues, usuario
 }) {
+  if (!hayCambioCalificacion(antes, despues)) return;
   try {
     await db.collection('registroCambios').add({
       calificacionDocId: docId,

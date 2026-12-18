@@ -1050,6 +1050,13 @@ window.guardarBatchCalBoleta = async function(alumnoId, cambios, callback) {
     }
     await batch.commit();
 
+    // El historial trae los nombres aunque la materia no tuviera calificación previa
+    const histRef = db.collection('historialAcademico').doc(alumnoId);
+    const histDoc = await histRef.get();
+    const histData = histDoc.exists ? histDoc.data() : {};
+    const nombreMateria = {};
+    (histData.materias || []).forEach(m => { nombreMateria[m.materiaId] = m.materiaNombre; });
+
     // Registrar cambios en auditoría
     const usuarioBoleta = typeof usuarioActual !== 'undefined'
       ? usuarioActual
@@ -1062,10 +1069,10 @@ window.guardarBatchCalBoleta = async function(alumnoId, cambios, callback) {
       await registrarCambioCalificacion({
         docId,
         alumnoId,
-        alumnoNombre:  ant.alumnoNombre  || alumnoId,
+        alumnoNombre:  ant.alumnoNombre  || histData.alumnoNombre || alumnoId,
         materiaId:     mid,
-        materiaNombre: ant.materiaNombre || mid,
-        carreraId:     ant.carreraId     || null,
+        materiaNombre: ant.materiaNombre || nombreMateria[mid] || mid,
+        carreraId:     ant.carreraId     || histData.carreraId || null,
         periodo:       ant.periodo       || null,
         antes: {
           promedio:       ant.promedio       ?? null,
@@ -1082,8 +1089,6 @@ window.guardarBatchCalBoleta = async function(alumnoId, cambios, callback) {
     }
 
     // 2. Actualizar historialAcademico.materias[] (calificacion, acr, periodoAcademico, valida)
-    const histRef = db.collection('historialAcademico').doc(alumnoId);
-    const histDoc = await histRef.get();
     if (histDoc.exists) {
       const materias = (histDoc.data().materias || []).map(function(m) {
         const c = cambioMap[m.materiaId];
