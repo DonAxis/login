@@ -9,7 +9,7 @@
 // los borra de Firestore y borra también esta copia (aquí se rehace sola).
 // cambiosSospechosos no tiene regla propia → solo superadmin. Borrarla es seguro (se rehace).
 
-const SOSP_VERSION   = 1;     // subir si cambia lo que se guarda → se rehace todo
+const SOSP_VERSION   = 2;     // subir si cambia lo que se guarda → se rehace todo
 const SOSP_POR_PARTE = 400;   // registros por documento (límite de Firestore: 1 MB)
 const SOSP_PAGINA    = 1000;  // registros leídos por consulta
 const SOSP_FILAS     = 200;   // filas visibles en la tabla
@@ -37,7 +37,7 @@ let _sospItems    = null;   // registros compactos, del más viejo al más nuevo
 let _sospControl  = null;   // { version, ultimaFecha, total }
 let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
-const _sospSinFiltros = () => ({ carrera: null, operador: null, materia: null, motivo: null, origen: null });
+const _sospSinFiltros = () => ({ carrera: null, operador: null, profesor: null, materia: null, motivo: null, origen: null });
 let _sospFiltros  = _sospSinFiltros();
 let _sospLimite   = SOSP_FILAS;
 
@@ -149,6 +149,8 @@ async function _sospLeerNuevos() {
 
   if (!ultimoDoc && _sospControl) return '';
 
+  await _sospBuscarProfesores(nuevos);
+
   const primeraParte = Math.floor(_sospItems.length / SOSP_POR_PARTE);
   _sospItems = _sospItems.concat(nuevos);
   _sospControl = {
@@ -176,6 +178,21 @@ async function _sospLeerNuevos() {
   }
 }
 
+// Los registros anteriores al 2026-12-17 no traen profesor: se toma del que aparece en la
+// calificación del alumno en esa materia (1 lectura por registro, una sola vez)
+async function _sospBuscarProfesores(items) {
+  const faltan = items.filter(it => !it.profId && it.alumnoId && it.materiaId);
+  for (let i = 0; i < faltan.length; i += 100) {
+    _sospMensaje(`Buscando profesores... ${i} de ${faltan.length}`);
+    await Promise.all(faltan.slice(i, i + 100).map(async it => {
+      const doc = await db.collection('calificaciones').doc(`${it.alumnoId}_${it.materiaId}`).get();
+      if (!doc.exists) return;
+      it.profId = doc.data().profesorId || null;
+      it.prof   = doc.data().profesorNombre || null;
+    }));
+  }
+}
+
 function _sospCompactar(id, d) {
   return {
     id,
@@ -186,6 +203,7 @@ function _sospCompactar(id, d) {
     periodo: d.periodo || null,
     uid: d.cambiadoPor || null,     operador: d.cambiadoPorNombre || null,
     rol: d.cambiadoPorRol || null,
+    profId: d.profesorId || null,   prof: d.profesorNombre || null,
     antes: d.antes, despues: d.despues
   };
 }
@@ -237,6 +255,8 @@ function _sospPreparar(items, carreras, soloAutorizados = false) {
       // "desconocido" = hecho desde historialAlumno.html, página exclusiva de control escolar
       // que no registraba el usuario (corregido el 2026-12-17)
       operadorNombre: it.uid === 'desconocido' ? 'Control Escolar (sin nombre)' : (operadores[it.uid] || 'Desconocido'),
+      profesorNombre: it.prof || 'Sin profesor registrado',
+      claveProfesor:  it.profId || it.prof || 'sin',
       claveMateria:   it.materiaId || it.materia || 'Sin materia',
       claveOperador:  it.uid || 'Desconocido',
       origen:  _esRegistroCalif(it) ? 'captura' : 'boleta',
@@ -250,6 +270,7 @@ function _sospFiltrar(datos, f, excepto) {
   return datos.filter(it =>
     (excepto === 'carrera'  || !f.carrera  || it.carrera === f.carrera) &&
     (excepto === 'operador' || !f.operador || it.claveOperador === f.operador) &&
+    (excepto === 'profesor' || !f.profesor || it.claveProfesor === f.profesor) &&
     (excepto === 'materia'  || !f.materia  || it.claveMateria === f.materia) &&
     (excepto === 'origen'   || !f.origen   || it.origen === f.origen) &&
     (excepto === 'motivo'   || !f.motivo   || it.motivos.includes(f.motivo)));
@@ -346,6 +367,8 @@ function renderSospechosos(aviso) {
     it => it.carreraNombre, it => it.carreraNombre !== it.carrera ? it.carrera : '');
   const operadores = _sospContar(_sospFiltrar(todos, f, 'operador'), 'claveOperador',
     it => it.operadorNombre, it => _sospRol(it.rol));
+  const profesores = _sospContar(_sospFiltrar(todos, f, 'profesor'), 'claveProfesor',
+    it => it.profesorNombre, () => '');
   const materias = _sospContar(_sospFiltrar(todos, f, 'materia'), 'claveMateria',
     it => it.materiaNombre, it => it.carrera);
 
@@ -391,6 +414,7 @@ function renderSospechosos(aviso) {
     <div style="display:flex;flex-wrap:wrap;gap:12px;">
       ${_sospTarjeta('Por carrera', 'carrera', carreras, '#bf360c')}
       ${_sospTarjeta('Por coordinador / operador', 'operador', operadores, '#7b1fa2')}
+      ${_sospTarjeta('Por profesor de la materia', 'profesor', profesores, '#2e7d32')}
       ${_sospTarjeta('Por materia', 'materia', materias, '#1565c0')}
     </div>`;
   const nota = _sospNotaAutorizados();
@@ -421,7 +445,7 @@ function _sospRenderTabla(visibles) {
         </td>
         <td style="${td}font-weight:600;color:#333;">${_sospEsc(it.alumnoNombre)}</td>
         <td style="${td}color:#333;">${_sospEsc(it.materiaNombre)}
-          <div style="color:#777;font-size:0.72rem;">${_sospEsc(it.carrera)}</div></td>
+          <div style="color:#777;font-size:0.72rem;">${_sospEsc(it.carrera)} · Prof.: ${_sospEsc(it.profesorNombre)}</div></td>
         <td style="${td}color:#333;">${_sospEsc(it.operadorNombre)}
           <div style="color:#777;font-size:0.72rem;">${_sospEsc(_sospRol(it.rol))}</div></td>
         <td style="${td}line-height:1.7;">
@@ -435,7 +459,7 @@ function _sospRenderTabla(visibles) {
   tabla.innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
       <thead><tr style="background:#f5f5f5;position:sticky;top:0;z-index:1;">
-        ${['Fecha', 'Alumno', 'Materia', 'Quién cambió', 'Cambio', 'Motivo'].map(th).join('')}
+        ${['Fecha', 'Alumno', 'Materia', 'Quién cambió', 'Cambio', 'Por qué se marcó'].map(th).join('')}
       </tr></thead>
       <tbody>${filas}</tbody>
     </table>
@@ -492,6 +516,7 @@ function descargarSospechososPDF() {
   const f = _sospFiltros, filtros = [];
   if (f.carrera)  filtros.push('Carrera: ' + datos[0].carreraNombre);
   if (f.operador) filtros.push('Quién cambió: ' + datos[0].operadorNombre);
+  if (f.profesor) filtros.push('Profesor: ' + datos[0].profesorNombre);
   if (f.materia)  filtros.push('Materia: ' + datos[0].materiaNombre);
   if (f.origen)   filtros.push(SOSP_ORIGENES[f.origen]);
   if (f.motivo)   filtros.push('Motivo: ' + SOSP_MOTIVOS[f.motivo]);
@@ -529,6 +554,20 @@ function descargarSospechososPDF() {
   doc.setPage(fin.pagina);
   y = fin.y + 10;
 
+  // Por profesor de la materia
+  if (y > alto - 45) { doc.addPage(); y = 16; }
+  doc.autoTable({ ...base, startY: y,
+    head: [['Profesor de la materia', 'Cambios en sus materias', 'Alumnos', 'Quién los hizo']],
+    body: _sospContar(datos, 'claveProfesor', it => it.profesorNombre, () => '').map(o => {
+      const suyos = datos.filter(it => it.claveProfesor === o.clave);
+      return [o.etiqueta, o.n, new Set(suyos.map(it => it.alumnoId)).size,
+        _sospContar(suyos, 'claveOperador', it => it.operadorNombre, () => '').map(q => `${q.etiqueta} (${q.n})`).join(', ')];
+    }),
+    columnStyles: { 0: { cellWidth: 75 }, 1: { cellWidth: 38, halign: 'right', fontStyle: 'bold' }, 2: { cellWidth: 20, halign: 'right' } } });
+  doc.setFont(undefined, 'normal'); doc.setFontSize(8); doc.setTextColor(80);
+  doc.text('El profesor imparte la materia; no significa que haya pedido ni hecho el cambio.', M, doc.lastAutoTable.finalY + 4.5);
+  y = doc.lastAutoTable.finalY + 14;
+
   // Detalle, una tabla por persona
   izq.ops.forEach(o => {
     const suyos = datos.filter(it => it.claveOperador === o.clave);
@@ -536,13 +575,13 @@ function descargarSospechososPDF() {
     doc.setFont(undefined, 'bold'); doc.setFontSize(11); doc.setTextColor(30);
     doc.text(`${o.etiqueta} (${o.n})`, M, y);
     doc.autoTable({ ...base, startY: y + 2.5, rowPageBreak: 'avoid',
-      head: [['Fecha', 'Alumno', 'Materia', 'Carrera', 'Cambio', 'Motivo']],
+      head: [['Fecha', 'Alumno', 'Materia', 'Carrera', 'Cambio', 'Por qué se marcó']],
       body: suyos.map(it => [
         dia(it.fecha) + '\n' + new Date(it.fecha).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
-        it.alumnoNombre, it.materiaNombre, it.carrera, _sospCambioTexto(it),
+        it.alumnoNombre, it.materiaNombre + '\nProf.: ' + it.profesorNombre, it.carrera, _sospCambioTexto(it),
         it.motivos.map(m => SOSP_MOTIVOS[m]).join('\n')
       ]),
-      columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 65 }, 2: { cellWidth: 65 }, 3: { cellWidth: 24 }, 4: { cellWidth: 38 } } });
+      columnStyles: { 0: { cellWidth: 23 }, 1: { cellWidth: 48 }, 2: { cellWidth: 58 }, 3: { cellWidth: 18 }, 5: { cellWidth: 29 } } });
     y = doc.lastAutoTable.finalY + 10;
   });
 

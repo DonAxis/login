@@ -4374,6 +4374,8 @@ async function guardarTodasCalificacionesCoord() {
                 materiaNombre: asignacionCalifActual.materiaNombre,
                 carreraId:     asignacionCalifActual.carreraId || null,
                 periodo:       asignacionCalifActual.periodo,
+                profesorId:     asignacionCalifActual.profesorId,
+                profesorNombre: asignacionCalifActual.profesorNombre,
                 antes: {
                     parciales:      existingData.parciales      || {},
                     faltas:         existingData.faltas          || {},

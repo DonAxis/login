@@ -1074,6 +1074,8 @@ window.guardarBatchCalBoleta = async function(alumnoId, cambios, callback) {
         materiaNombre: ant.materiaNombre || nombreMateria[mid] || mid,
         carreraId:     ant.carreraId     || histData.carreraId || null,
         periodo:       ant.periodo       || null,
+        profesorId:     ant.profesorId,
+        profesorNombre: ant.profesorNombre,
         antes: {
           promedio:       ant.promedio       ?? null,
           acreditacion:   ant.acreditacion   ?? null,

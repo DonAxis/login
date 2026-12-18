@@ -179,6 +179,19 @@ function hayCambioCalificacion(antes, despues) {
     distinto(a.faltas, d.faltas, ['falta1', 'falta2', 'falta3']);
 }
 
+// Cambio real = se modificó algo que YA estaba capturado. No cuentan: guardar sin cambiar
+// nada, capturar por primera vez, ni extraordinario/ETS. En la captura del coordinador el
+// promedio se ignora porque es consecuencia (sube solo al capturar el siguiente parcial).
+function _cambioReal(antes, despues) {
+  const a = antes || {}, d = despues || {};
+  const vacio = v => v === null || v === undefined || v === '';
+  const cambio = (x, y) => !vacio(x) && String(x) !== String(vacio(y) ? '' : y);
+  if (a.parciales === undefined) return cambio(a.promedio, d.promedio); // Boleta Global
+  const pd = d.parciales || {}, fa = a.faltas || {}, fd = d.faltas || {};
+  return ['parcial1', 'parcial2', 'parcial3'].some(k => cambio((a.parciales || {})[k], pd[k])) ||
+    ['falta1', 'falta2', 'falta3'].some(k => cambio(fa[k], fd[k]));
+}
+
 /**
  * Registra un cambio de calificación en registroCambios. Si nada cambió, no escribe.
  * Falla silenciosamente para no interrumpir el flujo principal.
@@ -194,10 +207,12 @@ function hayCambioCalificacion(antes, despues) {
  * @param {object} opts.antes           — snapshot de campos antes del cambio
  * @param {object} opts.despues         — snapshot de campos después del cambio
  * @param {object} opts.usuario         — { uid, nombre, rol }
+ * @param {string|null} [opts.profesorId]     — quien imparte la materia (no quien hizo el cambio)
+ * @param {string|null} [opts.profesorNombre]
  */
 async function registrarCambioCalificacion({
   docId, alumnoId, alumnoNombre, materiaId, materiaNombre,
-  carreraId, periodo, antes, despues, usuario
+  carreraId, periodo, antes, despues, usuario, profesorId, profesorNombre
 }) {
   if (!hayCambioCalificacion(antes, despues)) return;
   try {
@@ -209,6 +224,8 @@ async function registrarCambioCalificacion({
       materiaNombre,
       carreraId:         carreraId  || null,
       periodo:           periodo    || null,
+      profesorId:        profesorId || null,
+      profesorNombre:    profesorNombre || null,
       cambiadoPor:       usuario.uid,
       cambiadoPorNombre: usuario.nombre,
       cambiadoPorRol:    usuario.rol,

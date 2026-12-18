@@ -224,19 +224,6 @@ function _esRegistroCalif(d) {
   return d.antes && d.antes.parciales !== undefined;
 }
 
-// Cambio real = se modificó algo que YA estaba capturado. No cuentan: guardar sin cambiar
-// nada, capturar por primera vez, ni extraordinario/ETS. En la captura del coordinador el
-// promedio se ignora porque es consecuencia (sube solo al capturar el siguiente parcial).
-function _cambioReal(antes, despues) {
-  const a = antes || {}, d = despues || {};
-  const vacio = v => v === null || v === undefined || v === '';
-  const cambio = (x, y) => !vacio(x) && String(x) !== String(vacio(y) ? '' : y);
-  if (a.parciales === undefined) return cambio(a.promedio, d.promedio); // Boleta Global
-  const pd = d.parciales || {}, fa = a.faltas || {}, fd = d.faltas || {};
-  return ['parcial1', 'parcial2', 'parcial3'].some(k => cambio((a.parciales || {})[k], pd[k])) ||
-    ['falta1', 'falta2', 'falta3'].some(k => cambio(fa[k], fd[k]));
-}
-
 // Criterio amplio para guardar en cambiosSospechosos; al mostrar se afina con _sospMotivos
 function _esSospechoso(antes, despues) {
   if (!antes || !despues) return false;
