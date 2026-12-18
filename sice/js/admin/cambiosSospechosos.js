@@ -30,11 +30,15 @@ const SOSP_MIN_MATERIA = 5;   // cambios sospechosos para "materias con 5 o más
 // Filtros de sí/no. Se combinan entre sí y con los demás.
 const SOSP_EXTRAS = {
   ultimoMes: 'Último mes',
+  sinFalta: 'Quitar los de solo falta',
   sinUno:  'Quitar los de 1 punto',
   de2a3:   'De 2 a 3 puntos',
+  de4a5:   'De 4 a 5 puntos',
   mas5:    'Más de 5 puntos',
   materia5: `Materias con ${SOSP_MIN_MATERIA} o más cambios`
 };
+
+const SOSP_RANGOS = ['de2a3', 'de4a5', 'mas5'];   // solo uno a la vez
 
 // Cuentas que hacen cambios por petición de directivos: no cuentan como sospechosas.
 // Va por UID (no por nombre). Sus cambios se siguen guardando, y la pantalla y el PDF
@@ -49,7 +53,7 @@ let _sospControl  = null;   // { version, ultimaFecha, total }
 let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
 const _sospSinFiltros = () => ({ carrera: null, operador: null, profesor: null, materia: null, motivo: null, origen: null,
-  ultimoMes: null, sinUno: null, de2a3: null, mas5: null, materia5: null });
+  ultimoMes: null, sinFalta: null, sinUno: null, de2a3: null, de4a5: null, mas5: null, materia5: null });
 let _sospFiltros  = _sospSinFiltros();
 let _sospLimite   = SOSP_FILAS;
 
@@ -260,6 +264,12 @@ function _sospSoloUnPunto(it) {
   return it.puntos <= 1 && it.motivos.length === 1 && it.motivos[0] === 'parcial';
 }
 
+// Solo bajó faltas. Si además subió la calificación no cuenta: de NP a 9 no lleva el motivo
+// "Parcial subió", pero sí hay que revisarlo.
+function _sospSoloFalta(it) {
+  return it.puntos === 0 && it.motivos.length === 1 && it.motivos[0] === 'falta';
+}
+
 // Completa nombres/carrera que Boleta Global pudo guardar vacíos o como ID,
 // usando otros registros del mismo alumno o materia.
 // Con soloAutorizados devuelve, en cambio, los que se dejaron fuera por SOSP_AUTORIZADOS.
@@ -300,11 +310,10 @@ function _sospInicioMes(hoy = new Date()) {
   return new Date(hoy.getFullYear(), hoy.getMonth() - 1, Math.min(hoy.getDate(), ultimoDia)).getTime();
 }
 
-// Filtros con un valor cambiado. "De 2 a 3" y "Más de 5" se excluyen: al poner uno se quita el otro.
+// Filtros con un valor cambiado. Los rangos de puntos se excluyen: al poner uno se quitan los otros.
 function _sospCon(f, campo, valor) {
   const nuevo = { ...f, [campo]: valor };
-  if (valor && campo === 'de2a3') nuevo.mas5 = null;
-  if (valor && campo === 'mas5') nuevo.de2a3 = null;
+  if (valor && SOSP_RANGOS.includes(campo)) SOSP_RANGOS.forEach(r => { if (r !== campo) nuevo[r] = null; });
   return nuevo;
 }
 
@@ -315,8 +324,10 @@ function _sospFiltrar(datos, f, excepto) {
   const inicioMes = f.ultimoMes ? _sospInicioMes() : 0;
   let base = datos.filter(it =>
     it.fecha >= inicioMes &&
+    (!f.sinFalta || !_sospSoloFalta(it)) &&
     (!f.sinUno || !_sospSoloUnPunto(it)) &&
     (!f.de2a3  || (it.puntos >= 2 && it.puntos <= 3)) &&
+    (!f.de4a5  || (it.puntos >= 4 && it.puntos <= 5)) &&
     (!f.mas5   || it.puntos > 5) &&
     (!f.origen || it.origen === f.origen) &&
     (!f.motivo || it.motivos.includes(f.motivo)));
@@ -468,9 +479,10 @@ function renderSospechosos(aviso) {
       ${Object.entries(SOSP_EXTRAS).map(([k, label]) => {
         const activo = f[k] === 'si';
         // En "Quitar" el número es cuántos quita; en los demás, cuántos quedan
-        const n = k === 'sinUno' ? cuantos(k, null) - cuantos(k, 'si') : cuantos(k, 'si');
+        const n = k.startsWith('sin') ? cuantos(k, null) - cuantos(k, 'si') : cuantos(k, 'si');
         return `<button type="button" data-campo="${k}" data-valor="si" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
           ${k === 'sinUno' ? 'title="Siguen visibles los que pasaron a aprobado, por ejemplo de 5 a 6"' : ''}
+          ${k === 'sinFalta' ? 'title="Siguen visibles los que además subieron la calificación"' : ''}
           style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
             border:1px solid #2e7d32;background:${activo ? '#2e7d32' : 'white'};color:${activo ? 'white' : '#2e7d32'};">
           ${label} (${n})</button>`;
@@ -589,8 +601,10 @@ function descargarSospechososPDF() {
   if (f.origen)   filtros.push(SOSP_ORIGENES[f.origen]);
   if (f.motivo)   filtros.push('Motivo: ' + SOSP_MOTIVOS[f.motivo]);
   if (f.ultimoMes) filtros.push(`Último mes (desde el ${dia(_sospInicioMes())})`);
+  if (f.sinFalta) filtros.push('Sin los de solo falta');
   if (f.sinUno)   filtros.push('Sin los de 1 punto (salvo los que pasaron a aprobado)');
   if (f.de2a3)    filtros.push(SOSP_EXTRAS.de2a3);
+  if (f.de4a5)    filtros.push(SOSP_EXTRAS.de4a5);
   if (f.mas5)     filtros.push(SOSP_EXTRAS.mas5);
   if (f.materia5) filtros.push(SOSP_EXTRAS.materia5);
   const lineasFiltro = doc.splitTextToSize(
