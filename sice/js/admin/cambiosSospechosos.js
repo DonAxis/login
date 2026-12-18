@@ -25,6 +25,15 @@ const SOSP_ORIGENES = {
   captura: 'Sin Boleta Global'
 };
 
+const SOSP_MIN_MATERIA = 5;   // cambios sospechosos para "materias con 5 o más cambios"
+
+// Filtros de sí/no. Se combinan entre sí y con los demás.
+const SOSP_EXTRAS = {
+  sinUno:  'Quitar los de 1 punto',
+  mas5:    'Más de 5 puntos',
+  materia5: `Materias con ${SOSP_MIN_MATERIA} o más cambios`
+};
+
 // Cuentas que hacen cambios por petición de directivos: no cuentan como sospechosas.
 // Va por UID (no por nombre). Sus cambios se siguen guardando, y la pantalla y el PDF
 // dicen cuántos se dejaron fuera.
@@ -37,7 +46,8 @@ let _sospItems    = null;   // registros compactos, del más viejo al más nuevo
 let _sospControl  = null;   // { version, ultimaFecha, total }
 let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
-const _sospSinFiltros = () => ({ carrera: null, operador: null, profesor: null, materia: null, motivo: null, origen: null });
+const _sospSinFiltros = () => ({ carrera: null, operador: null, profesor: null, materia: null, motivo: null, origen: null,
+  sinUno: null, mas5: null, materia5: null });
 let _sospFiltros  = _sospSinFiltros();
 let _sospLimite   = SOSP_FILAS;
 
@@ -232,6 +242,22 @@ function _sospMotivos(it, tieneExamenFinal) {
   return motivos;
 }
 
+// Puntos que subió la calificación: el parcial que más subió o, en Boleta Global, el promedio.
+// NP cuenta como 0.
+function _sospPuntos(it) {
+  const a = it.antes || {}, d = it.despues || {};
+  const num = v => v === 'NP' ? 0 : (v === null || v === undefined || v === '' ? NaN : Number(v));
+  const pares = _esRegistroCalif(it)
+    ? ['parcial1', 'parcial2', 'parcial3'].map(k => [(a.parciales || {})[k], (d.parciales || {})[k]])
+    : [[a.promedio, d.promedio]];
+  return Math.max(0, ...pares.map(([x, y]) => num(y) - num(x)).filter(n => !isNaN(n)));
+}
+
+// Subió 1 punto o menos y no hay otra razón para revisarlo (ni pasó a aprobado ni bajó faltas)
+function _sospSoloUnPunto(it) {
+  return it.puntos <= 1 && it.motivos.length === 1 && it.motivos[0] === 'parcial';
+}
+
 // Completa nombres/carrera que Boleta Global pudo guardar vacíos o como ID,
 // usando otros registros del mismo alumno o materia.
 // Con soloAutorizados devuelve, en cambio, los que se dejaron fuera por SOSP_AUTORIZADOS.
@@ -260,6 +286,7 @@ function _sospPreparar(items, carreras, soloAutorizados = false) {
       claveMateria:   it.materiaId || it.materia || 'Sin materia',
       claveOperador:  it.uid || 'Desconocido',
       origen:  _esRegistroCalif(it) ? 'captura' : 'boleta',
+      puntos:  _sospPuntos(it),
       motivos: _sospMotivos(it, !!(info && info.tieneExamenFinal))
     };
   }).filter(it => it.motivos.length > 0 && (it.uid in SOSP_AUTORIZADOS) === soloAutorizados);
@@ -267,21 +294,32 @@ function _sospPreparar(items, carreras, soloAutorizados = false) {
 
 // Aplica los filtros activos; "excepto" deja fuera uno para poder contar sus opciones
 function _sospFiltrar(datos, f, excepto) {
-  return datos.filter(it =>
+  // Primero el tipo de cambio: "materias con 5 o más" cuenta lo que queda después de esto,
+  // sin importar qué carrera, persona o profesor esté elegido.
+  let base = datos.filter(it =>
+    (!f.sinUno || !_sospSoloUnPunto(it)) &&
+    (!f.mas5   || it.puntos > 5) &&
+    (!f.origen || it.origen === f.origen) &&
+    (!f.motivo || it.motivos.includes(f.motivo)));
+  if (f.materia5) {
+    const porMateria = {};
+    base.forEach(it => { porMateria[it.claveMateria] = (porMateria[it.claveMateria] || 0) + 1; });
+    base = base.filter(it => porMateria[it.claveMateria] >= SOSP_MIN_MATERIA);
+  }
+  return base.filter(it =>
     (excepto === 'carrera'  || !f.carrera  || it.carrera === f.carrera) &&
     (excepto === 'operador' || !f.operador || it.claveOperador === f.operador) &&
     (excepto === 'profesor' || !f.profesor || it.claveProfesor === f.profesor) &&
-    (excepto === 'materia'  || !f.materia  || it.claveMateria === f.materia) &&
-    (excepto === 'origen'   || !f.origen   || it.origen === f.origen) &&
-    (excepto === 'motivo'   || !f.motivo   || it.motivos.includes(f.motivo)));
+    (excepto === 'materia'  || !f.materia  || it.claveMateria === f.materia));
 }
 
 function _sospContar(datos, clave, etiqueta, detalle) {
   const grupos = {};
   datos.forEach(it => {
     const k = it[clave];
-    if (!grupos[k]) grupos[k] = { clave: k, etiqueta: etiqueta(it), detalle: detalle(it), n: 0 };
+    if (!grupos[k]) grupos[k] = { clave: k, etiqueta: etiqueta(it), detalle: detalle(it), n: 0, ids: new Set() };
     grupos[k].n++;
+    grupos[k].ids.add(it.alumnoId || it.alumno);
   });
   return Object.values(grupos)
     .sort((a, b) => b.n - a.n || String(a.etiqueta).localeCompare(String(b.etiqueta), 'es'));
@@ -371,9 +409,10 @@ function renderSospechosos(aviso) {
     it => it.profesorNombre, () => '');
   const materias = _sospContar(_sospFiltrar(todos, f, 'materia'), 'claveMateria',
     it => it.materiaNombre, it => it.carrera);
+  materias.forEach(m => { m.detalle += ` · ${m.ids.size} ${m.ids.size === 1 ? 'alumno' : 'alumnos'}`; });
 
-  const baseOrigen = _sospFiltrar(todos, f, 'origen');
-  const baseMotivo = _sospFiltrar(todos, f, 'motivo');
+  // Cuántos quedarían al elegir esa opción junto con los filtros activos
+  const cuantos = (campo, valor) => _sospFiltrar(todos, { ...f, [campo]: valor }).length;
   const hayFiltro = Object.values(f).some(Boolean);
 
   // Conservar el scroll de las listas al filtrar
@@ -398,14 +437,24 @@ function renderSospechosos(aviso) {
         return `<button type="button" data-campo="motivo" data-valor="${k}" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
           style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
             border:1px solid #e65100;background:${activo ? '#e65100' : 'white'};color:${activo ? 'white' : '#bf360c'};">
-          ${label} (${baseMotivo.filter(it => it.motivos.includes(k)).length})</button>`;
+          ${label} (${cuantos('motivo', k)})</button>`;
       }).join('')}
       ${Object.entries(SOSP_ORIGENES).map(([k, label]) => {
         const activo = f.origen === k;
         return `<button type="button" data-campo="origen" data-valor="${k}" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
           style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
             border:1px solid #1565c0;background:${activo ? '#1565c0' : 'white'};color:${activo ? 'white' : '#1565c0'};">
-          ${label} (${baseOrigen.filter(it => it.origen === k).length})</button>`;
+          ${label} (${cuantos('origen', k)})</button>`;
+      }).join('')}
+      ${Object.entries(SOSP_EXTRAS).map(([k, label]) => {
+        const activo = f[k] === 'si';
+        // En "Quitar" el número es cuántos quita; en los demás, cuántos quedan
+        const n = k === 'sinUno' ? cuantos(k, null) - cuantos(k, 'si') : cuantos(k, 'si');
+        return `<button type="button" data-campo="${k}" data-valor="si" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
+          ${k === 'sinUno' ? 'title="Siguen visibles los que pasaron a aprobado, por ejemplo de 5 a 6"' : ''}
+          style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
+            border:1px solid #2e7d32;background:${activo ? '#2e7d32' : 'white'};color:${activo ? 'white' : '#2e7d32'};">
+          ${label} (${n})</button>`;
       }).join('')}
       ${hayFiltro ? `<button type="button" onclick="sospLimpiarFiltros()"
         style="margin-left:auto;padding:5px 12px;border-radius:8px;font-size:0.8rem;font-weight:600;cursor:pointer;
@@ -520,15 +569,21 @@ function descargarSospechososPDF() {
   if (f.materia)  filtros.push('Materia: ' + datos[0].materiaNombre);
   if (f.origen)   filtros.push(SOSP_ORIGENES[f.origen]);
   if (f.motivo)   filtros.push('Motivo: ' + SOSP_MOTIVOS[f.motivo]);
-  doc.text(filtros.length ? filtros.join('   |   ') : 'Todas las carreras, coordinadores y materias', xTitulo, 26);
+  if (f.sinUno)   filtros.push('Sin los de 1 punto (salvo los que pasaron a aprobado)');
+  if (f.mas5)     filtros.push(SOSP_EXTRAS.mas5);
+  if (f.materia5) filtros.push(SOSP_EXTRAS.materia5);
+  const lineasFiltro = doc.splitTextToSize(
+    filtros.length ? filtros.join('   |   ') : 'Todas las carreras, coordinadores y materias', ancho - M - xTitulo);
+  doc.text(lineasFiltro, xTitulo, 26);
+  const yNotas = 34 + (lineasFiltro.length - 1) * 4;
 
   const notas = ['Un cambio se marca cuando, sobre algo ya capturado, subió un parcial, bajó una falta o la calificación pasó a aprobatoria. ' +
     'Es una señal para revisar, no una prueba de irregularidad.'];
   const nota = _sospNotaAutorizados();
   if (nota) notas.push(nota);
   const lineas = notas.flatMap(n => doc.splitTextToSize(n, ancho - 2 * M));
-  doc.text(lineas, M, 34);
-  let y = 34 + lineas.length * 4 + 2;
+  doc.text(lineas, M, yNotas);
+  let y = yNotas + lineas.length * 4 + 2;
 
   const base = { theme: 'grid', styles: { fontSize: 8, cellPadding: 1.6, textColor: 40, overflow: 'linebreak' },
     headStyles: { fillColor: guinda, textColor: 255 }, margin: { left: M, right: M, top: 14, bottom: 14 } };
