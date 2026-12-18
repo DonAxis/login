@@ -29,7 +29,9 @@ const SOSP_MIN_MATERIA = 5;   // cambios sospechosos para "materias con 5 o más
 
 // Filtros de sí/no. Se combinan entre sí y con los demás.
 const SOSP_EXTRAS = {
+  ultimoMes: 'Último mes',
   sinUno:  'Quitar los de 1 punto',
+  de2a3:   'De 2 a 3 puntos',
   mas5:    'Más de 5 puntos',
   materia5: `Materias con ${SOSP_MIN_MATERIA} o más cambios`
 };
@@ -47,7 +49,7 @@ let _sospControl  = null;   // { version, ultimaFecha, total }
 let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
 const _sospSinFiltros = () => ({ carrera: null, operador: null, profesor: null, materia: null, motivo: null, origen: null,
-  sinUno: null, mas5: null, materia5: null });
+  ultimoMes: null, sinUno: null, de2a3: null, mas5: null, materia5: null });
 let _sospFiltros  = _sospSinFiltros();
 let _sospLimite   = SOSP_FILAS;
 
@@ -292,12 +294,29 @@ function _sospPreparar(items, carreras, soloAutorizados = false) {
   }).filter(it => it.motivos.length > 0 && (it.uid in SOSP_AUTORIZADOS) === soloAutorizados);
 }
 
+// Inicio del "último mes": mismo día del mes anterior (el 18 de diciembre → desde el 18 de noviembre)
+function _sospInicioMes(hoy = new Date()) {
+  const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate(); // del mes anterior
+  return new Date(hoy.getFullYear(), hoy.getMonth() - 1, Math.min(hoy.getDate(), ultimoDia)).getTime();
+}
+
+// Filtros con un valor cambiado. "De 2 a 3" y "Más de 5" se excluyen: al poner uno se quita el otro.
+function _sospCon(f, campo, valor) {
+  const nuevo = { ...f, [campo]: valor };
+  if (valor && campo === 'de2a3') nuevo.mas5 = null;
+  if (valor && campo === 'mas5') nuevo.de2a3 = null;
+  return nuevo;
+}
+
 // Aplica los filtros activos; "excepto" deja fuera uno para poder contar sus opciones
 function _sospFiltrar(datos, f, excepto) {
   // Primero el tipo de cambio: "materias con 5 o más" cuenta lo que queda después de esto,
   // sin importar qué carrera, persona o profesor esté elegido.
+  const inicioMes = f.ultimoMes ? _sospInicioMes() : 0;
   let base = datos.filter(it =>
+    it.fecha >= inicioMes &&
     (!f.sinUno || !_sospSoloUnPunto(it)) &&
+    (!f.de2a3  || (it.puntos >= 2 && it.puntos <= 3)) &&
     (!f.mas5   || it.puntos > 5) &&
     (!f.origen || it.origen === f.origen) &&
     (!f.motivo || it.motivos.includes(f.motivo)));
@@ -341,7 +360,7 @@ function _sospRol(rol) {
 function sospFiltrarPor(el) {
   const campo = el.dataset.campo;
   const valor = decodeURIComponent(el.dataset.valor);
-  _sospFiltros[campo] = _sospFiltros[campo] === valor ? null : valor;
+  _sospFiltros = _sospCon(_sospFiltros, campo, _sospFiltros[campo] === valor ? null : valor);
   _sospLimite = SOSP_FILAS;
   renderSospechosos();
 }
@@ -412,7 +431,7 @@ function renderSospechosos(aviso) {
   materias.forEach(m => { m.detalle += ` · ${m.ids.size} ${m.ids.size === 1 ? 'alumno' : 'alumnos'}`; });
 
   // Cuántos quedarían al elegir esa opción junto con los filtros activos
-  const cuantos = (campo, valor) => _sospFiltrar(todos, { ...f, [campo]: valor }).length;
+  const cuantos = (campo, valor) => _sospFiltrar(todos, _sospCon(f, campo, valor)).length;
   const hayFiltro = Object.values(f).some(Boolean);
 
   // Conservar el scroll de las listas al filtrar
@@ -569,7 +588,9 @@ function descargarSospechososPDF() {
   if (f.materia)  filtros.push('Materia: ' + datos[0].materiaNombre);
   if (f.origen)   filtros.push(SOSP_ORIGENES[f.origen]);
   if (f.motivo)   filtros.push('Motivo: ' + SOSP_MOTIVOS[f.motivo]);
+  if (f.ultimoMes) filtros.push(`Último mes (desde el ${dia(_sospInicioMes())})`);
   if (f.sinUno)   filtros.push('Sin los de 1 punto (salvo los que pasaron a aprobado)');
+  if (f.de2a3)    filtros.push(SOSP_EXTRAS.de2a3);
   if (f.mas5)     filtros.push(SOSP_EXTRAS.mas5);
   if (f.materia5) filtros.push(SOSP_EXTRAS.materia5);
   const lineasFiltro = doc.splitTextToSize(
