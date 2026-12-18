@@ -364,7 +364,7 @@ function _diffBoletaGlobal(antes, despues) {
 function renderHistDetalle() {
   // Incluye la captura del coordinador y Boleta Global
   const califDatos = _histDetalleDatos;
-  const esSosp = d => _sospMotivos(d, !!(_sospCarreras[d.carreraId] || {}).tieneExamenFinal).length > 0;
+  const esSosp = d => !(d.cambiadoPor in SOSP_AUTORIZADOS) && _sospMotivos(d, !!(_sospCarreras[d.carreraId] || {}).tieneExamenFinal).length > 0;
   const sospechosos = califDatos.filter(esSosp);
 
   const mostrar = _histSoloSospechosos ? sospechosos : califDatos;

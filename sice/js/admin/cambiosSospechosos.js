@@ -11,6 +11,7 @@ const SOSP_VERSION   = 1;     // subir si cambia lo que se guarda → se rehace 
 const SOSP_POR_PARTE = 400;   // registros por documento (límite de Firestore: 1 MB)
 const SOSP_PAGINA    = 1000;  // registros leídos por consulta
 const SOSP_FILAS     = 200;   // filas visibles en la tabla
+const SOSP_MESES_LIMPIEZA = 6; // cada cuántos meses toca limpiar (y cuántos se conservan)
 
 const SOSP_MOTIVOS = {
   parcial:  'Parcial subió',
@@ -18,12 +19,27 @@ const SOSP_MOTIVOS = {
   aprobado: 'Pasó a aprobado'
 };
 
+const SOSP_ORIGENES = {
+  boleta:  'Solo Boleta Global',
+  captura: 'Sin Boleta Global'
+};
+
+// Cuentas que hacen cambios por petición de directivos: no cuentan como sospechosas.
+// Va por UID (no por nombre). Sus cambios se siguen guardando, y la pantalla y el PDF
+// dicen cuántos se dejaron fuera.
+const SOSP_AUTORIZADOS = {
+  'NWrh5xzGp0PYzk9dn8qgl7V1aEs1': 'Mateo',
+  'IO7EjJAauPhdOrqwUNvsYxaUQxw1': 'Mateo' // cuenta anterior (hasta mayo 2026)
+};
+
 let _sospItems    = null;   // registros compactos, del más viejo al más nuevo
 let _sospControl  = null;   // { version, ultimaFecha, total }
 let _sospCarreras = null;   // carreraId → { nombre, tieneExamenFinal }
 let _sospCargando = false;
-let _sospFiltros  = { carrera: null, operador: null, materia: null, motivo: null };
+const _sospSinFiltros = () => ({ carrera: null, operador: null, materia: null, motivo: null, origen: null });
+let _sospFiltros  = _sospSinFiltros();
 let _sospLimite   = SOSP_FILAS;
+let _sospLimpieza = null;   // { toca, texto } según la última limpieza
 let _sospArchivo  = null;   // { titulo, items } cuando se ve una limpieza de la bitácora
 
 // ─── Abrir ───────────────────────────────────────────────────────────────────
@@ -32,7 +48,7 @@ async function mostrarSospechosos() {
   _histVista = 'sospechosos';
   _sospArchivo = null;
   _uiEstadoSospechosos();
-  _sospFiltros = { carrera: null, operador: null, materia: null, motivo: null };
+  _sospFiltros = _sospSinFiltros();
   _sospLimite  = SOSP_FILAS;
   document.getElementById('histTabla').innerHTML = '';
   _sospMensaje('Buscando cambios nuevos...');
@@ -54,6 +70,7 @@ async function mostrarSospechosos() {
     }
 
     aviso = await _sospLeerNuevos();
+    await _sospRevisarLimpieza();
     if (_histVista === 'sospechosos') renderSospechosos(aviso);
   } catch (e) {
     console.error('Error al cargar sospechosos:', e);
@@ -202,7 +219,8 @@ function _sospMotivos(it, tieneExamenFinal) {
 
 // Completa nombres/carrera que Boleta Global pudo guardar vacíos o como ID,
 // usando otros registros del mismo alumno o materia.
-function _sospPreparar(items, carreras) {
+// Con soloAutorizados devuelve, en cambio, los que se dejaron fuera por SOSP_AUTORIZADOS.
+function _sospPreparar(items, carreras, soloAutorizados = false) {
   const alumnos = {}, materias = {}, carreraDeMat = {}, operadores = {};
   items.forEach(it => {
     if (it.alumno && it.alumno !== it.alumnoId) alumnos[it.alumnoId] = it.alumno;
@@ -219,12 +237,15 @@ function _sospPreparar(items, carreras) {
       carreraNombre:  info ? info.nombre : carrera,
       alumnoNombre:   alumnos[it.alumnoId] || it.alumno || '—',
       materiaNombre:  materias[it.materiaId] || it.materia || 'Sin materia',
-      operadorNombre: operadores[it.uid] || 'Desconocido',
+      // "desconocido" = hecho desde historialAlumno.html, página exclusiva de control escolar
+      // que no registraba el usuario (corregido el 2026-12-17)
+      operadorNombre: it.uid === 'desconocido' ? 'Control Escolar (sin nombre)' : (operadores[it.uid] || 'Desconocido'),
       claveMateria:   it.materiaId || it.materia || 'Sin materia',
       claveOperador:  it.uid || 'Desconocido',
+      origen:  _esRegistroCalif(it) ? 'captura' : 'boleta',
       motivos: _sospMotivos(it, !!(info && info.tieneExamenFinal))
     };
-  }).filter(it => it.motivos.length > 0);
+  }).filter(it => it.motivos.length > 0 && (it.uid in SOSP_AUTORIZADOS) === soloAutorizados);
 }
 
 // Aplica los filtros activos; "excepto" deja fuera uno para poder contar sus opciones
@@ -233,6 +254,7 @@ function _sospFiltrar(datos, f, excepto) {
     (excepto === 'carrera'  || !f.carrera  || it.carrera === f.carrera) &&
     (excepto === 'operador' || !f.operador || it.claveOperador === f.operador) &&
     (excepto === 'materia'  || !f.materia  || it.claveMateria === f.materia) &&
+    (excepto === 'origen'   || !f.origen   || it.origen === f.origen) &&
     (excepto === 'motivo'   || !f.motivo   || it.motivos.includes(f.motivo)));
 }
 
@@ -255,7 +277,7 @@ function _sospEsc(v) {
 }
 
 function _sospRol(rol) {
-  return { coordinador: 'Coordinador', controlEscolar: 'Ctrl. Escolar', admin: 'Admin',
+  return { sistema: 'Cuenta no registrada', coordinador: 'Coordinador', controlEscolar: 'Ctrl. Escolar', admin: 'Admin',
     coordinadorAcademia: 'Coord. Academia' }[rol] || rol || '';
 }
 
@@ -269,9 +291,18 @@ function sospFiltrarPor(el) {
 }
 
 function sospLimpiarFiltros() {
-  _sospFiltros = { carrera: null, operador: null, materia: null, motivo: null };
+  _sospFiltros = _sospSinFiltros();
   _sospLimite = SOSP_FILAS;
   renderSospechosos();
+}
+
+// Texto sobre los cambios autorizados que no se cuentan ('' si no hay)
+function _sospNotaAutorizados() {
+  const items = (_sospArchivo ? _sospArchivo.items : _sospItems) || [];
+  const fuera = _sospPreparar(items, _sospCarreras || {}, true);
+  if (fuera.length === 0) return '';
+  const nombres = [...new Set(fuera.map(it => SOSP_AUTORIZADOS[it.uid]))].join(', ');
+  return `No se incluyen ${fuera.length} cambios de ${nombres}, hechos por petición de directivos.`;
 }
 
 function sospVerMas() {
@@ -321,6 +352,7 @@ function renderSospechosos(aviso) {
   const materias = _sospContar(_sospFiltrar(todos, f, 'materia'), 'claveMateria',
     it => it.materiaNombre, it => it.carrera);
 
+  const baseOrigen = _sospFiltrar(todos, f, 'origen');
   const baseMotivo = _sospFiltrar(todos, f, 'motivo');
   const hayFiltro = Object.values(f).some(Boolean);
 
@@ -339,7 +371,17 @@ function renderSospechosos(aviso) {
            ${btn('Volver a los actuales', 'mostrarSospechosos()')}`
         : btn('Limpiar antiguos', 'limpiarCambiosAntiguos()')}
       ${btn('Bitácora de limpiezas', 'mostrarBitacoraLimpiezas()')}
+      ${visibles.length ? btn(`Descargar PDF (${visibles.length})`, 'descargarSospechososPDF()') : ''}
     </div>
+    ${_sospLimpieza && !_sospArchivo ? (_sospLimpieza.toca
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+            background:#fff3e0;border:1px solid #e65100;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+          <span style="color:#7a2e00;font-size:0.86rem;"><strong>Toca hacer la limpieza.</strong> ${_sospLimpieza.texto}</span>
+          <button type="button" onclick="limpiarCambiosAntiguos(SOSP_MESES_LIMPIEZA)"
+            style="padding:7px 16px;border:none;border-radius:8px;background:#bf360c;color:white;
+              font-size:0.82rem;font-weight:700;cursor:pointer;">Limpiar ahora</button>
+        </div>`
+      : `<p style="margin:0 0 12px;color:#666;font-size:0.8rem;">${_sospLimpieza.texto}</p>`) : ''}
     ${aviso ? `<div style="background:#fff3e0;color:#bf360c;padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.84rem;">${_sospEsc(aviso)}</div>` : ''}
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
       <span style="background:#e65100;color:white;padding:6px 14px;border-radius:8px;font-size:0.9rem;font-weight:700;">
@@ -352,6 +394,13 @@ function renderSospechosos(aviso) {
             border:1px solid #e65100;background:${activo ? '#e65100' : 'white'};color:${activo ? 'white' : '#bf360c'};">
           ${label} (${baseMotivo.filter(it => it.motivos.includes(k)).length})</button>`;
       }).join('')}
+      ${Object.entries(SOSP_ORIGENES).map(([k, label]) => {
+        const activo = f.origen === k;
+        return `<button type="button" data-campo="origen" data-valor="${k}" onclick="sospFiltrarPor(this)" aria-pressed="${activo}"
+          style="padding:5px 12px;border-radius:14px;font-size:0.8rem;font-weight:600;cursor:pointer;
+            border:1px solid #1565c0;background:${activo ? '#1565c0' : 'white'};color:${activo ? 'white' : '#1565c0'};">
+          ${label} (${baseOrigen.filter(it => it.origen === k).length})</button>`;
+      }).join('')}
       ${hayFiltro ? `<button type="button" onclick="sospLimpiarFiltros()"
         style="margin-left:auto;padding:5px 12px;border-radius:8px;font-size:0.8rem;font-weight:600;cursor:pointer;
           border:1px solid #ccc;background:#f5f5f5;color:#555;">Quitar filtros</button>` : ''}
@@ -361,6 +410,9 @@ function renderSospechosos(aviso) {
       ${_sospTarjeta('Por coordinador / operador', 'operador', operadores, '#7b1fa2')}
       ${_sospTarjeta('Por materia', 'materia', materias, '#1565c0')}
     </div>`;
+  const nota = _sospNotaAutorizados();
+  if (nota) cont.innerHTML += `<p style="margin:12px 0 0;color:#666;font-size:0.8rem;">${_sospEsc(nota)}</p>`;
+
   cont.querySelectorAll('[style*="max-height:210px"]').forEach((e, i) => { e.scrollTop = scrolls[i] || 0; });
 
   _sospRenderTabla(visibles);
@@ -417,21 +469,60 @@ function _sospRenderTabla(visibles) {
 // sospechosos) en cambiosBitacora/{id} + subcolección partes, y borra de registroCambios.
 // No toca calificaciones.
 
-async function limpiarCambiosAntiguos() {
+function _sospSumarMeses(fecha, meses) {
+  const f = new Date(fecha);
+  const dia = f.getDate();
+  f.setMonth(f.getMonth() + meses);
+  if (f.getDate() !== dia) f.setDate(0); // p. ej. 31 de agosto - 6 → fin de febrero
+  return f;
+}
+
+// Avisa si ya toca limpiar: 6 meses desde la última limpieza o, si nunca se ha hecho,
+// desde el registro más viejo. Solo avisa; borrar siempre lo confirma una persona.
+async function _sospRevisarLimpieza() {
+  try {
+    const txt = f => f.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
+    const bit = await db.collection('cambiosBitacora').orderBy('fecha', 'desc').limit(1).get();
+    let desde, origen;
+    if (!bit.empty) {
+      const b = bit.docs[0].data();
+      if (b.estado !== 'completa') {
+        _sospLimpieza = { toca: true, texto: 'La última quedó incompleta.' };
+        return;
+      }
+      desde = b.fecha.toDate();
+      origen = `La última fue el ${txt(desde)}.`;
+    } else {
+      const viejo = await db.collection('registroCambios').orderBy('fechaCambio').limit(1).get();
+      if (viejo.empty) { _sospLimpieza = null; return; }
+      desde = viejo.docs[0].data().fechaCambio.toDate();
+      origen = `Hay registros desde el ${txt(desde)}.`;
+    }
+    const proxima = _sospSumarMeses(desde, SOSP_MESES_LIMPIEZA);
+    _sospLimpieza = proxima <= new Date()
+      ? { toca: true, texto: `${origen} Se conservan los últimos ${SOSP_MESES_LIMPIEZA} meses.` }
+      : { toca: false, texto: `Próxima limpieza: ${txt(proxima)}.` };
+  } catch (e) {
+    console.warn('No se pudo revisar la limpieza:', e.message);
+    _sospLimpieza = null;
+  }
+}
+
+// Sin "mesesFijos" pregunta cuántos meses conservar
+async function limpiarCambiosAntiguos(mesesFijos) {
   if (_sospCargando || !_sospControl || !_sospItems) {
     alert('Los datos no están listos. Cierra el historial, ábrelo de nuevo e intenta otra vez.');
     return;
   }
-  const resp = prompt('¿Cuántos meses quieres CONSERVAR?\nLo más viejo se pasa a la bitácora y se borra.', '6');
+  const resp = mesesFijos !== undefined ? mesesFijos :
+    prompt('¿Cuántos meses quieres CONSERVAR?\nLo más viejo se pasa a la bitácora y se borra.', String(SOSP_MESES_LIMPIEZA));
   if (resp === null) return;
   const meses = Number(resp);
   if (!Number.isInteger(meses) || meses < 1) { alert('Escribe un número entero de meses (mínimo 1).'); return; }
 
-  const corte = new Date();
-  corte.setHours(0, 0, 0, 0);
-  const dia = corte.getDate();
-  corte.setMonth(corte.getMonth() - meses);
-  if (corte.getDate() !== dia) corte.setDate(0); // p. ej. 31 de agosto - 6 → fin de febrero
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const corte = _sospSumarMeses(hoy, -meses);
   const corteTxt = corte.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
 
   _sospCargando = true;
@@ -516,6 +607,7 @@ async function limpiarCambiosAntiguos() {
     console.error('Error en la limpieza:', e);
     aviso = 'No se pudo hacer la limpieza y no se borró nada: ' + e.message;
   } finally {
+    await _sospRevisarLimpieza();
     _sospCargando = false;
     if (_histVista === 'sospechosos') renderSospechosos(aviso);
     else if (aviso) alert(aviso);
@@ -587,4 +679,113 @@ async function verLimpieza(el) {
   } catch (e) {
     _sospMensaje('Error al cargar: ' + _sospEsc(e.message), '#d32f2f');
   }
+}
+
+// ─── PDF ─────────────────────────────────────────────────────────────────────
+// Imprime lo que se ve con los filtros activos (sin filtros = todos), agrupado por quién cambió.
+
+function _sospCambioTexto(it) {
+  const a = it.antes || {}, d = it.despues || {};
+  const v = x => (x === null || x === undefined || x === '') ? 'vacío' : String(x);
+  const lineas = [];
+  const comparar = (etiqueta, x, y) => {
+    if (v(x) !== v(y)) lineas.push(`${etiqueta}: ${v(x)} a ${v(y)}`);
+  };
+  [1, 2, 3].forEach(n => comparar('Parcial ' + n, (a.parciales || {})['parcial' + n], (d.parciales || {})['parcial' + n]));
+  [1, 2, 3].forEach(n => comparar('Faltas ' + n, (a.faltas || {})['falta' + n], (d.faltas || {})['falta' + n]));
+  comparar('Promedio', a.promedio, d.promedio);
+  if (!_esRegistroCalif(it)) lineas.push('(Boleta Global)');
+  return lineas.join('\n');
+}
+
+function descargarSospechososPDF() {
+  const items = (_sospArchivo ? _sospArchivo.items : _sospItems) || [];
+  const datos = _sospFiltrar(_sospPreparar(items, _sospCarreras || {}), _sospFiltros)
+    .sort((x, y) => y.fecha - x.fecha);
+  if (datos.length === 0) { alert('No hay cambios para imprimir.'); return; }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const ancho = doc.internal.pageSize.getWidth();
+  const alto  = doc.internal.pageSize.getHeight();
+  const M = 14;
+  const guinda = [191, 54, 12];
+  const dia = ms => new Date(ms).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  // Encabezado
+  let xTitulo = M;
+  if (typeof logosEscuela !== 'undefined' && logosEscuela.logoIzquierdo) {
+    try { doc.addImage(logosEscuela.logoIzquierdo, 'PNG', M, 9, 18, 18); xTitulo = M + 23; }
+    catch (e) { console.warn('Logo no disponible:', e.message); }
+  }
+  doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.setTextColor(30);
+  doc.text('Cambios sospechosos de calificaciones y faltas', xTitulo, 16);
+  doc.setFont(undefined, 'normal'); doc.setFontSize(9); doc.setTextColor(80);
+  doc.text(`${datos.length} cambios, del ${dia(datos[datos.length - 1].fecha)} al ${dia(datos[0].fecha)}. Generado el ${dia(Date.now())}.`, xTitulo, 21.5);
+
+  const f = _sospFiltros, filtros = [];
+  if (_sospArchivo) filtros.push('Bitácora: ' + _sospArchivo.titulo);
+  if (f.carrera)  filtros.push('Carrera: ' + datos[0].carreraNombre);
+  if (f.operador) filtros.push('Quién cambió: ' + datos[0].operadorNombre);
+  if (f.materia)  filtros.push('Materia: ' + datos[0].materiaNombre);
+  if (f.origen)   filtros.push(SOSP_ORIGENES[f.origen]);
+  if (f.motivo)   filtros.push('Motivo: ' + SOSP_MOTIVOS[f.motivo]);
+  doc.text(filtros.length ? filtros.join('   |   ') : 'Todas las carreras, coordinadores y materias', xTitulo, 26);
+
+  const notas = ['Un cambio se marca cuando, sobre algo ya capturado, subió un parcial, bajó una falta o la calificación pasó a aprobatoria. ' +
+    'Es una señal para revisar, no una prueba de irregularidad.'];
+  const nota = _sospNotaAutorizados();
+  if (nota) notas.push(nota);
+  const lineas = notas.flatMap(n => doc.splitTextToSize(n, ancho - 2 * M));
+  doc.text(lineas, M, 34);
+  let y = 34 + lineas.length * 4 + 2;
+
+  const base = { theme: 'grid', styles: { fontSize: 8, cellPadding: 1.6, textColor: 40, overflow: 'linebreak' },
+    headStyles: { fillColor: guinda, textColor: 255 }, margin: { left: M, right: M, top: 14, bottom: 14 } };
+
+  // Resumen: quién cambió (izquierda) y carrera (derecha)
+  const cuenta = (lista, m) => lista.filter(it => it.motivos.includes(m)).length;
+  const resumen = (titulo, clave, etiqueta, margen) => {
+    const ops = _sospContar(datos, clave, etiqueta, () => '');
+    doc.setPage(1);
+    doc.autoTable({ ...base, startY: y, margin: { ...base.margin, ...margen },
+      head: [[titulo, 'Total', ...Object.values(SOSP_MOTIVOS)]],
+      body: ops.map(o => {
+        const suyos = datos.filter(it => it[clave] === o.clave);
+        return [o.etiqueta, o.n, ...Object.keys(SOSP_MOTIVOS).map(m => cuenta(suyos, m))];
+      }),
+      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+    return { pagina: doc.internal.getCurrentPageInfo().pageNumber, y: doc.lastAutoTable.finalY, ops };
+  };
+  const mitad = ancho / 2;
+  const izq = resumen('Quién cambió', 'claveOperador', it => it.operadorNombre, { right: mitad + 3 });
+  const der = resumen('Carrera', 'carrera', it => it.carreraNombre, { left: mitad + 3 });
+  const fin = izq.pagina !== der.pagina ? (izq.pagina > der.pagina ? izq : der) : (izq.y > der.y ? izq : der);
+  doc.setPage(fin.pagina);
+  y = fin.y + 10;
+
+  // Detalle, una tabla por persona
+  izq.ops.forEach(o => {
+    const suyos = datos.filter(it => it.claveOperador === o.clave);
+    if (y > alto - 45) { doc.addPage(); y = 16; }
+    doc.setFont(undefined, 'bold'); doc.setFontSize(11); doc.setTextColor(30);
+    doc.text(`${o.etiqueta} (${o.n})`, M, y);
+    doc.autoTable({ ...base, startY: y + 2.5, rowPageBreak: 'avoid',
+      head: [['Fecha', 'Alumno', 'Materia', 'Carrera', 'Cambio', 'Motivo']],
+      body: suyos.map(it => [
+        dia(it.fecha) + '\n' + new Date(it.fecha).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
+        it.alumnoNombre, it.materiaNombre, it.carrera, _sospCambioTexto(it),
+        it.motivos.map(m => SOSP_MOTIVOS[m]).join('\n')
+      ]),
+      columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 65 }, 2: { cellWidth: 65 }, 3: { cellWidth: 24 }, 4: { cellWidth: 38 } } });
+    y = doc.lastAutoTable.finalY + 10;
+  });
+
+  const total = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(8); doc.setTextColor(110);
+    doc.text(`Hoja ${i} de ${total}`, ancho - M, alto - 7, { align: 'right' });
+  }
+  doc.save(`Cambios_sospechosos_${new Date().toISOString().slice(0, 10)}.pdf`);
 }

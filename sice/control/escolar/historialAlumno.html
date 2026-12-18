@@ -462,6 +462,8 @@
         document.getElementById('contenido').innerHTML = '<p style="color:red;text-align:center;padding:40px;">Sin permisos.</p>';
         return;
       }
+      // Para que boletaGlobal.js registre quién hizo el cambio (antes quedaba como "Sistema")
+      window.usuarioActual = { ...snap.data(), uid: user.uid };
       const params = new URLSearchParams(window.location.search);
       const alumnoId     = params.get('id')     || sessionStorage.getItem('historialAlumnoId');
       const alumnoNombre = params.get('nombre') || sessionStorage.getItem('historialAlumnoNombre') || 'Alumno';
