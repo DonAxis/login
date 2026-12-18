@@ -41,8 +41,8 @@ const SOSP_EXTRAS = {
 const SOSP_RANGOS = ['de2a3', 'de4a5', 'mas5'];   // solo uno a la vez
 
 // Cuentas que hacen cambios por petición de directivos: no cuentan como sospechosas.
-// Va por UID (no por nombre). Sus cambios se siguen guardando, y la pantalla y el PDF
-// dicen cuántos se dejaron fuera.
+// Va por UID (no por nombre). Sus cambios se siguen guardando, y la pantalla
+// dice cuántos se dejaron fuera.
 const SOSP_AUTORIZADOS = {
   'NWrh5xzGp0PYzk9dn8qgl7V1aEs1': 'Mateo',
   'IO7EjJAauPhdOrqwUNvsYxaUQxw1': 'Mateo' // cuenta anterior (hasta mayo 2026)
@@ -583,15 +583,10 @@ function descargarSospechososPDF() {
   const dia = ms => new Date(ms).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
 
   // Encabezado
-  let xTitulo = M;
-  if (typeof logosEscuela !== 'undefined' && logosEscuela.logoIzquierdo) {
-    try { doc.addImage(logosEscuela.logoIzquierdo, 'PNG', M, 9, 18, 18); xTitulo = M + 23; }
-    catch (e) { console.warn('Logo no disponible:', e.message); }
-  }
   doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.setTextColor(30);
-  doc.text('Cambios sospechosos de calificaciones y faltas', xTitulo, 16);
+  doc.text('Cambios sospechosos de calificaciones y faltas', M, 16);
   doc.setFont(undefined, 'normal'); doc.setFontSize(9); doc.setTextColor(80);
-  doc.text(`${datos.length} cambios, del ${dia(datos[datos.length - 1].fecha)} al ${dia(datos[0].fecha)}. Generado el ${dia(Date.now())}.`, xTitulo, 21.5);
+  doc.text(`${datos.length} cambios, del ${dia(datos[datos.length - 1].fecha)} al ${dia(datos[0].fecha)}. Generado el ${dia(Date.now())}.`, M, 21.5);
 
   const f = _sospFiltros, filtros = [];
   if (f.carrera)  filtros.push('Carrera: ' + datos[0].carreraNombre);
@@ -608,17 +603,9 @@ function descargarSospechososPDF() {
   if (f.mas5)     filtros.push(SOSP_EXTRAS.mas5);
   if (f.materia5) filtros.push(SOSP_EXTRAS.materia5);
   const lineasFiltro = doc.splitTextToSize(
-    filtros.length ? filtros.join('   |   ') : 'Todas las carreras, coordinadores y materias', ancho - M - xTitulo);
-  doc.text(lineasFiltro, xTitulo, 26);
-  const yNotas = 34 + (lineasFiltro.length - 1) * 4;
-
-  const notas = ['Un cambio se marca cuando, sobre algo ya capturado, subió un parcial, bajó una falta o la calificación pasó a aprobatoria. ' +
-    'Es una señal para revisar, no una prueba de irregularidad.'];
-  const nota = _sospNotaAutorizados();
-  if (nota) notas.push(nota);
-  const lineas = notas.flatMap(n => doc.splitTextToSize(n, ancho - 2 * M));
-  doc.text(lineas, M, yNotas);
-  let y = yNotas + lineas.length * 4 + 2;
+    filtros.length ? filtros.join('   |   ') : 'Todas las carreras, coordinadores y materias', ancho - 2 * M);
+  doc.text(lineasFiltro, M, 26);
+  let y = 32 + (lineasFiltro.length - 1) * 4;
 
   const base = { theme: 'grid', styles: { fontSize: 8, cellPadding: 1.6, textColor: 40, overflow: 'linebreak' },
     headStyles: { fillColor: guinda, textColor: 255 }, margin: { left: M, right: M, top: 14, bottom: 14 } };
