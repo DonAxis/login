@@ -60,7 +60,7 @@ async function mostrarSeccion(seccion) {
                 cargarReporteProfesores();
                 break;
             case 'boletaGlobal':
-                inicializarBoletaGlobal(usuarioActual?.carreraId || null, false, false, true);
+                inicializarBoletaGlobal(usuarioActual?.carreraId || null, esCoordinadorLimitado(), false, true);
                 buscarAlumnoBoletaGlobal();
                 break;
             case 'actas':
@@ -3920,6 +3920,7 @@ async function cargarCalificacionesMateria() {
                 id: doc.id,
                 nombre: doc.data().nombre,
                 matricula: doc.data().matricula,
+                periodoActualCiclo: doc.data().periodoActualCiclo || null,
                 calificaciones: {
                     parcial1: null,
                     parcial2: null,
@@ -3944,6 +3945,8 @@ async function cargarCalificacionesMateria() {
             if (calDoc.exists) {
                 const data = calDoc.data();
                 console.log(`[DEBUG DATA] alumno=${alumno.nombre} FULL DATA:`, JSON.stringify(data));
+
+                alumno.fechaActualizacion = data.fechaActualizacion || null;
 
                 // Parciales
                 const parciales = data.parciales || {};
@@ -4162,6 +4165,7 @@ function generarTablaCalificaciones() {
     alumnosCalifMateria.forEach((alumno, idx) => {
         const el = document.getElementById(`calif_${idx}_extraordinario`);
         alumno._hasExtraDropdown = !!el;
+        alumno._extraOriginal = alumno.calificaciones.extraordinario;
         if (el) {
             el.addEventListener('change', () => {
                 const v = el.value;
@@ -4170,6 +4174,7 @@ function generarTablaCalificaciones() {
         }
         const etsEl = document.getElementById(`calif_${idx}_ets`);
         alumno._hasEtsDropdown = !!etsEl;
+        alumno._etsOriginal = alumno.calificaciones.ets;
         if (etsEl) {
             etsEl.addEventListener('change', () => {
                 const v = etsEl.value;
@@ -4177,6 +4182,8 @@ function generarTablaCalificaciones() {
             });
         }
     });
+
+    limPrepararTabla(); // límite de 1 cambio por parcial (limiteCambios.js)
 }
 
 // Generar dropdown de calificación
@@ -4247,168 +4254,181 @@ function calcularPromedioAlumno(alumno) {
     return String(redondearCalificacion(calNum));
 }
 
-// Guardar todas las calificaciones
+// Guardar todas las calificaciones.
+// Solo escribe lo que el coordinador movió; lo demás se conserva como esté en Firestore
+// (el profesor pudo capturar mientras la tabla estaba abierta). Todo o nada.
 async function guardarTodasCalificacionesCoord() {
-    if (!confirm('¿Guardar las calificaciones y faltas de los alumnos?')) {
-        return;
-    }
+    const asig = asignacionCalifActual;
+    const alumnos = alumnosCalifMateria;
+    const norm = v => (v === null || v === undefined) ? '' : String(v);
+    const aValor = v => v === '' ? null : (v === 'NP' ? 'NP' : parseInt(v));
+    const parcialesKeys = ['parcial1', 'parcial2', 'parcial3'];
+    const faltasKeys = ['falta1', 'falta2', 'falta3'];
+
+    // Qué movió el coordinador en cada alumno
+    const movidos = alumnos.map((alumno, i) => {
+        const m = { parciales: {}, faltas: {} };
+        parcialesKeys.forEach(k => {
+            const sel = document.getElementById(`calif_${i}_${k}`);
+            if (sel && sel.value !== sel.dataset.original) m.parciales[k] = aValor(sel.value);
+        });
+        faltasKeys.forEach(k => {
+            const sel = document.getElementById(`falt_${i}_${k}`);
+            // '-' (valor vacío) = no tocar la falta en BD
+            if (sel && sel.value !== '' && sel.value !== sel.dataset.original) m.faltas[k] = parseInt(sel.value);
+        });
+        // Extraordinario y ETS se actualizan en memoria con su onchange
+        m.extra = !!alumno._hasExtraDropdown && norm(alumno.calificaciones.extraordinario) !== norm(alumno._extraOriginal);
+        m.ets   = !!alumno._hasEtsDropdown   && norm(alumno.calificaciones.ets)            !== norm(alumno._etsOriginal);
+        m.algo  = Object.keys(m.parciales).length > 0 || Object.keys(m.faltas).length > 0 || m.extra || m.ets;
+        return m;
+    });
+
+    const porConfirmar = [];
+    movidos.forEach((m, i) => Object.keys(m.parciales).forEach(k => {
+        const de = norm(alumnos[i].calificaciones[k]);
+        if (limCuenta(alumnos[i], k)) porConfirmar.push({ parcial: k, alumno: alumnos[i], de, a: norm(m.parciales[k]) });
+    }));
+    if (!(await limConfirmar(porConfirmar))) return;
+
+    const redondear = v => norm(v) === '' ? null : (v === 'NP' ? 'NP' : redondearCalificacion(parseFloat(v)));
+    const toNum = v => norm(v) === '' ? null : (v === 'NP' ? 'NP' : parseFloat(v));
 
     try {
-        let guardadas = 0;
-        // '-' (valor vacío) = no tocar la falta en BD; preservar el valor existente
-        const leerFalta = (sel, existing) => {
-            if (!sel || sel.value === '') return existing !== undefined ? existing : null;
-            return sel.value !== sel.dataset.original
-                ? parseInt(sel.value)
-                : (existing !== undefined ? existing : parseInt(sel.value));
-        };
+        const limitado = esCoordinadorLimitado();
+        const limCtx = await limContexto(asig);
+        const refs = alumnos.map(a => db.collection('calificaciones').doc(`${a.id}_${asig.materiaId}`));
 
-        for (let i = 0; i < alumnosCalifMateria.length; i++) {
-            const alumno = alumnosCalifMateria[i];
+        const registros = await db.runTransaction(async tx => {
+            const limDoc = await tx.get(limCtx.ref);
+            const { usos = [], previos = {} } = limDoc.exists ? limDoc.data() : {};
+            const previosNuevos = {};
+            const docs = await Promise.all(refs.map(ref => tx.get(ref)));
+            const escrituras = [];
+            const cambiosReales = [];
 
-            const docId = `${alumno.id}_${asignacionCalifActual.materiaId}`;
+            docs.forEach((doc, i) => {
+                const alumno = alumnos[i];
+                const mov = movidos[i];
+                const existente = doc.exists ? doc.data() : {};
+                const pBD = existente.parciales || {};
+                const fBD = existente.faltas || {};
+                const deOtroCiclo = _limPreviosDe(alumno, existente, previos, limCtx);
 
-            // Leer el documento existente para preservar faltas del profesor
-            const existingDoc = await db.collection('calificaciones').doc(docId).get({ source: 'server' }).catch(() => {
-                return db.collection('calificaciones').doc(docId).get();
+                Object.keys(mov.parciales).forEach(k => {
+                    if (norm(pBD[k]) !== norm(alumno.calificaciones[k])) {
+                        throw _limError('LA CALIFICACIÓN CAMBIÓ MIENTRAS EDITABAS',
+                            `Alguien más acaba de capturar o modificar a <strong>${_limEsc(alumno.nombre)}</strong>. Revisa la tabla con los datos nuevos.`);
+                    }
+                    if (norm(pBD[k]) !== '' && norm(pBD[k]) !== norm(mov.parciales[k]) && !deOtroCiclo.includes(k)) {
+                        cambiosReales.push({ parcial: k, alumnoId: alumno.id });
+                    }
+                });
+
+                const parciales = {}, faltas = {};
+                parcialesKeys.forEach(k => { parciales[k] = k in mov.parciales ? mov.parciales[k] : (pBD[k] ?? null); });
+                faltasKeys.forEach(k => { faltas[k] = k in mov.faltas ? mov.faltas[k] : (fBD[k] ?? null); });
+                if (esMaestriaCoord) {
+                    parciales.parcial2 = parciales.parcial3 = null;
+                    faltas.falta2 = faltas.falta3 = null;
+                } else if (tieneExamenFinalCoord) {
+                    faltas.falta3 = null;
+                }
+
+                const extraordinario = mov.extra ? redondear(alumno.calificaciones.extraordinario) : (existente.extraordinario ?? null);
+                const ets = mov.ets ? redondear(alumno.calificaciones.ets) : (existente.ets ?? null);
+
+                // Prioridad: ETS > extraordinario > promedio calculado
+                const recuperacion = alumno._hasEtsDropdown && ets !== null ? redondear(ets)
+                    : alumno._hasExtraDropdown && extraordinario !== null ? redondear(extraordinario) : null;
+
+                // Sin cambios del coordinador solo se sincroniza el promedio con un
+                // extraordinario/ETS capturado por el profesor (él no actualiza el promedio)
+                if (!mov.algo && (recuperacion === null || norm(recuperacion) === norm(existente.promedio))) return;
+
+                const promedio = recuperacion !== null ? recuperacion
+                    : esMaestriaCoord ? parciales.parcial1
+                    : redondearCalificacion(calcularCalificacion(
+                        toNum(parciales.parcial1), toNum(parciales.parcial2), toNum(parciales.parcial3), tieneExamenFinalCoord));
+
+                const updateData = {
+                    alumnoId: alumno.id,
+                    alumnoNombre: alumno.nombre,
+                    materiaId: asig.materiaId,
+                    materiaNombre: asig.materiaNombre,
+                    grupoId: asig.grupoId || null,
+                    codigoGrupo: asig.codigoGrupo || null,
+                    carreraId: asig.carreraId || null,
+                    profesorId: asig.profesorId,
+                    profesorNombre: asig.profesorNombre,
+                    periodo: asig.periodo,
+                    parciales,
+                    faltas,
+                    promedio,
+                    actualizadoPor: usuarioActual.uid,
+                    fechaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+                };
+                if (mov.extra) updateData.extraordinario = extraordinario;
+                if (mov.ets) updateData.ets = ets;
+
+                // Al guardar cambia la fecha del documento: anotar qué parciales siguen siendo viejos
+                if (deOtroCiclo.length) previosNuevos[alumno.id] = deOtroCiclo.filter(k => !(k in mov.parciales));
+
+                escrituras.push({
+                    ref: refs[i],
+                    updateData,
+                    registro: {
+                        docId:          refs[i].id,
+                        alumnoId:       alumno.id,
+                        alumnoNombre:   alumno.nombre,
+                        materiaId:      asig.materiaId,
+                        materiaNombre:  asig.materiaNombre,
+                        carreraId:      asig.carreraId || null,
+                        periodo:        asig.periodo,
+                        profesorId:     asig.profesorId,
+                        profesorNombre: asig.profesorNombre,
+                        antes: {
+                            parciales:      pBD,
+                            faltas:         fBD,
+                            promedio:       existente.promedio       ?? null,
+                            extraordinario: existente.extraordinario ?? null,
+                            ets:            existente.ets            ?? null
+                        },
+                        despues: { parciales, faltas, promedio, extraordinario, ets },
+                        usuario: usuarioActual
+                    }
+                });
             });
-            const existingData = existingDoc.exists ? existingDoc.data() : {};
-            const existingFaltas = existingData.faltas || {};
 
-            let parcial1, parcial2, parcial3, falta1, falta2, falta3, promedio;
-
-            if (esMaestriaCoord) {
-                // Maestría: solo parcial1 y falta1
-                const p1 = document.getElementById(`calif_${i}_parcial1`)?.value;
-                parcial1 = p1 === '' || p1 === undefined ? null : (p1 === 'NP' ? 'NP' : parseInt(p1));
-                parcial2 = null;
-                parcial3 = null;
-
-                const selF1 = document.getElementById(`falt_${i}_falta1`);
-                falta1 = leerFalta(selF1, existingFaltas.falta1);
-                falta2 = null;
-                falta3 = null;
-
-                promedio = parcial1;
-            } else {
-                // Normal / ExamenFinal
-                const p1 = document.getElementById(`calif_${i}_parcial1`)?.value;
-                const p2 = document.getElementById(`calif_${i}_parcial2`)?.value;
-                const p3 = document.getElementById(`calif_${i}_parcial3`)?.value;
-
-                parcial1 = p1 === '' || p1 === undefined ? null : (p1 === 'NP' ? 'NP' : parseInt(p1));
-                parcial2 = p2 === '' || p2 === undefined ? null : (p2 === 'NP' ? 'NP' : parseInt(p2));
-                parcial3 = p3 === '' || p3 === undefined ? null : (p3 === 'NP' ? 'NP' : parseInt(p3));
-
-                const selF1 = document.getElementById(`falt_${i}_falta1`);
-                const selF2 = document.getElementById(`falt_${i}_falta2`);
-                const selF3 = document.getElementById(`falt_${i}_falta3`);
-
-                falta1 = leerFalta(selF1, existingFaltas.falta1);
-                falta2 = leerFalta(selF2, existingFaltas.falta2);
-                falta3 = tieneExamenFinalCoord ? null : leerFalta(selF3, existingFaltas.falta3);
-
-                const toNum = v => (v !== null && v !== undefined && v !== 'NP') ? parseFloat(v) : (v === 'NP' ? 'NP' : null);
-                promedio = redondearCalificacion(calcularCalificacion(toNum(parcial1), toNum(parcial2), toNum(parcial3), tieneExamenFinalCoord));
+            const limDatos = {};
+            if (limitado && cambiosReales.length) {
+                limDatos.usos = [...usos, ...limValidar(usos, cambiosReales, asig, alumnos.map(a => a.id))];
             }
-
-            // Extraordinario — leer desde memoria (onchange mantiene alumno.calificaciones.extraordinario actualizado)
-            let extraordinarioGuardar = undefined; // undefined = no tocar (merge)
-            if (alumno._hasExtraDropdown) {
-                const extraVal = alumno.calificaciones.extraordinario;
-                if (extraVal === null || extraVal === undefined) {
-                    extraordinarioGuardar = null;
-                } else if (extraVal === 'NP') {
-                    extraordinarioGuardar = 'NP';
-                } else {
-                    extraordinarioGuardar = redondearCalificacion(parseFloat(extraVal));
-                }
-            }
-
-            // ETS — leer desde memoria (onchange mantiene alumno.calificaciones.ets actualizado)
-            let etsGuardar = undefined; // undefined = no tocar (merge)
-            if (alumno._hasEtsDropdown) {
-                const etsVal = alumno.calificaciones.ets;
-                if (etsVal === null || etsVal === undefined) {
-                    etsGuardar = null;
-                } else {
-                    etsGuardar = redondearCalificacion(parseFloat(etsVal));
-                }
-            }
-
-            // Prioridad: ETS > extraordinario > promedio calculado
-            if (etsGuardar !== null && etsGuardar !== undefined) {
-                promedio = etsGuardar;
-            } else if (extraordinarioGuardar !== null && extraordinarioGuardar !== undefined) {
-                promedio = extraordinarioGuardar;
-            }
-
-            const updateData = {
-                alumnoId: alumno.id,
-                alumnoNombre: alumno.nombre,
-                materiaId: asignacionCalifActual.materiaId,
-                materiaNombre: asignacionCalifActual.materiaNombre,
-                grupoId: asignacionCalifActual.grupoId || null,
-                codigoGrupo: asignacionCalifActual.codigoGrupo || null,
-                carreraId: asignacionCalifActual.carreraId || null,
-                profesorId: asignacionCalifActual.profesorId,
-                profesorNombre: asignacionCalifActual.profesorNombre,
-                periodo: asignacionCalifActual.periodo,
-                parciales: { parcial1, parcial2, parcial3 },
-                faltas: { falta1, falta2, falta3 },
-                promedio,
-                actualizadoPor: usuarioActual.uid,
-                fechaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
-            };
-            if (extraordinarioGuardar !== undefined) updateData.extraordinario = extraordinarioGuardar;
-            if (etsGuardar !== undefined) updateData.ets = etsGuardar;
-
+            if (Object.keys(previosNuevos).length) limDatos.previos = { ...previos, ...previosNuevos };
+            if (Object.keys(limDatos).length) tx.set(limCtx.ref, limDatos, { merge: true });
             // merge: true para no borrar otros campos
-            await db.collection('calificaciones').doc(docId).set(updateData, { merge: true });
+            escrituras.forEach(e => tx.set(e.ref, e.updateData, { merge: true }));
+            return escrituras.map(e => e.registro);
+        });
 
-            await registrarCambioCalificacion({
-                docId,
-                alumnoId:      alumno.id,
-                alumnoNombre:  alumno.nombre,
-                materiaId:     asignacionCalifActual.materiaId,
-                materiaNombre: asignacionCalifActual.materiaNombre,
-                carreraId:     asignacionCalifActual.carreraId || null,
-                periodo:       asignacionCalifActual.periodo,
-                profesorId:     asignacionCalifActual.profesorId,
-                profesorNombre: asignacionCalifActual.profesorNombre,
-                antes: {
-                    parciales:      existingData.parciales      || {},
-                    faltas:         existingData.faltas          || {},
-                    promedio:       existingData.promedio        ?? null,
-                    extraordinario: existingData.extraordinario  ?? null,
-                    ets:            existingData.ets             ?? null
-                },
-                despues: {
-                    parciales:      { parcial1, parcial2, parcial3 },
-                    faltas:         { falta1, falta2, falta3 },
-                    promedio:       updateData.promedio,
-                    extraordinario: updateData.extraordinario !== undefined
-                                      ? updateData.extraordinario
-                                      : (existingData.extraordinario ?? null),
-                    ets:            updateData.ets !== undefined
-                                      ? updateData.ets
-                                      : (existingData.ets ?? null)
-                },
-                usuario: usuarioActual
-            });
+        await Promise.all(registros.map(r => registrarCambioCalificacion(r)));
 
-            guardadas++;
-        }
-
-        alert(`Guardado correctamente!\n\n${guardadas} alumno(s) actualizado(s).`);
-
-        // Pequeña pausa para asegurar que Firestore sincronice antes de recargar
-        await new Promise(resolve => setTimeout(resolve, 800));
-        cargarCalificacionesMateria();
+        alert(registros.length
+            ? `Guardado correctamente!\n\n${registros.length} alumno(s) actualizado(s).`
+            : 'No hay cambios por guardar.');
+        if (registros.length) cargarCalificacionesMateria();
 
     } catch (error) {
         console.error('Error:', error);
-        alert('Error al guardar: ' + error.message);
+        if (error.limTitulo) {
+            await limModal({
+                titulo: error.limTitulo,
+                html: `<p style="margin:0 0 12px;">${error.limHtml}</p><p style="margin:0;font-weight:800;color:#d50000;">NO SE GUARDÓ NADA.</p>`
+            });
+            cargarCalificacionesMateria();
+        } else {
+            alert('Error al guardar. No se guardó ningún cambio.\n\n' + error.message);
+        }
     }
 }
 

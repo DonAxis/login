@@ -199,9 +199,17 @@ function _optsAcreditacion(rawAcr) {
   }).join('');
 }
 
+// true = coordinador con límite de cambios: solo consulta y PDF, ni siquiera la validez.
+// limiteCambios.js solo se carga en el panel del coordinador; control escolar edita todo.
+function _bgSoloConsulta() {
+  return typeof esCoordinadorLimitado === 'function' && esCoordinadorLimitado();
+}
+
 // Abre nueva ventana con todas las materias de la carrera + calificaciones del alumno
 // soloLectura: true = controlEscolar (sin selects editables, sin botón guardar)
 async function verBoletaGlobalAlumno(alumnoId, soloLectura = false) {
+  const soloConsulta = _bgSoloConsulta();
+  if (soloConsulta) soloLectura = true;
   const w = window.open('', '_blank');
   if (!w) {
     alert('Activa las ventanas emergentes para ver la boleta.');
@@ -347,7 +355,7 @@ async function verBoletaGlobalAlumno(alumnoId, soloLectura = false) {
       : '';
 
     // ── Botones de acción (estilo calificaciones panel) ──────────────────────
-    const btnGuardar = hayPeriodosPasados ? `
+    const btnGuardar = hayPeriodosPasados && !soloConsulta ? `
       <button id="btnGuardar" onclick="guardarTodosCambios()"
         style="padding:12px 24px;background:linear-gradient(135deg,#216A32 0%,#21596A 100%);color:white;border:none;border-radius:8px;font-weight:600;cursor:pointer;font-size:1rem;">
         ${soloLectura ? 'Guardar Validez' : 'Guardar Cambios'}
@@ -476,7 +484,7 @@ async function verBoletaGlobalAlumno(alumnoId, soloLectura = false) {
 
           const esValida  = validaMap[m.id] !== false;
           const chkStyle  = esValida ? '' : 'opacity:0.45;';
-          const chkHtml   = `<input type="checkbox" id="chk_${m.id}" ${esValida ? 'checked' : ''}
+          const chkHtml   = `<input type="checkbox" id="chk_${m.id}" ${esValida ? 'checked' : ''} ${soloConsulta ? 'disabled' : ''}
             style="width:16px;height:16px;cursor:pointer;accent-color:#216A32;"
             onchange="document.getElementById('row_${m.id}').style.opacity=this.checked?'1':'0.45'">`;
 
@@ -1006,6 +1014,10 @@ async function descargarBoletaGlobalPDF(alumnoId, periodoActual = 0) {
 // Actualiza calificaciones/{alumnoId}_{mid} Y historialAcademico/{alumnoId}.materias[]
 // para que el PDF (descargarBoletaGlobalPDF) lea acr, periodoAcademico y calificacion correctos.
 window.guardarBatchCalBoleta = async function(alumnoId, cambios, callback) {
+  if (_bgSoloConsulta()) {
+    callback(false, 'Boleta Global es solo de consulta para coordinadores. Los cambios los hace Control Escolar.');
+    return;
+  }
   try {
     // Precalcular promedio solo para cambios que incluyen calificación
     const promedioMap = {};

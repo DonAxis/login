@@ -1167,6 +1167,7 @@ if (typeof cargarCalificacionesMateria !== 'undefined') {
           nombre: doc.data().nombre,
           matricula: doc.data().matricula,
           tipoInscripcion: 'normal',
+          periodoActualCiclo: doc.data().periodoActualCiclo || null,
           calificaciones: {
             parcial1: null,
             parcial2: null,
@@ -1186,6 +1187,7 @@ if (typeof cargarCalificacionesMateria !== 'undefined') {
 
         if (calDoc.exists) {
           const data = calDoc.data();
+          alumno.fechaActualizacion = data.fechaActualizacion || null; // limiteCambios.js
           alumno.calificaciones.parcial1 = data.parciales?.parcial1 ?? null;
           alumno.calificaciones.parcial2 = data.parciales?.parcial2 ?? null;
           alumno.calificaciones.parcial3 = data.parciales?.parcial3 ?? null;
@@ -1268,6 +1270,7 @@ if (typeof cargarCalificacionesMateria !== 'undefined') {
 
           if (calDoc.exists) {
             const data = calDoc.data();
+            alumno.fechaActualizacion = data.fechaActualizacion || null; // limiteCambios.js
             alumno.calificaciones.parcial1 = data.parciales?.parcial1 ?? null;
             alumno.calificaciones.parcial2 = data.parciales?.parcial2 ?? null;
             alumno.calificaciones.parcial3 = data.parciales?.parcial3 ?? null;
