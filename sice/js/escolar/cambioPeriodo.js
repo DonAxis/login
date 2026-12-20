@@ -7,6 +7,7 @@ let _egresadosPendientes = []; // alumnos del último periodo detectados al cerr
 const DIAS_MINIMOS_ENTRE_CAMBIOS = 10; // TEMPORAL (2026-12-16, pedido del usuario): regresar a 30 cuando avise
 const PCT_PENDIENTES_AVISO = 20;       // % de calificaciones sin capturar que pide confirmación extra
 let _analisisCierre = null;            // { carreraId, asignaciones, esperadas, capturadas, pendientes, pct }
+const SEGUNDOS_ESPERA_CAMBIO = 4;      // el botón "Avanzar" tarda en activarse para que se lea el aviso
 let _cambioPeriodoEnCurso = false;     // evita doble clic / doble envío
 
 // Cuenta cuántas calificaciones finales faltan en el ciclo que se va a cerrar.
@@ -240,7 +241,7 @@ async function mostrarCambioPeriodo(carreraId, periodoActual) {
         
         <form onsubmit="ejecutarCambioPeriodoCarrera(event, '${carreraId}', '${periodoActual}', '${siguientePeriodo}', ${periodosAnio}, ${carreraData.numeroPeriodos || 9})">
           <div style="display: flex; gap: 10px;">
-            <button type="submit" style="flex: 1; padding: 14px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1.1rem;">
+            <button type="submit" id="btnAvanzarPeriodo" disabled style="flex: 1; padding: 14px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1.1rem;">
               Avanzar a ${siguientePeriodo}
             </button>
             <button type="button" onclick="cerrarModal()" style="flex: 1; padding: 14px; background: #f5f5f5; border: 2px solid #ddd; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1.1rem;">
@@ -253,11 +254,28 @@ async function mostrarCambioPeriodo(carreraId, periodoActual) {
     
     document.getElementById('contenidoModal').innerHTML = html;
     document.getElementById('modalGenerico').style.display = 'flex';
+    _esperarBotonCambio(document.getElementById('btnAvanzarPeriodo'), `Avanzar a ${siguientePeriodo}`);
     
   } catch (error) {
     console.error('Error al mostrar modal de cambio de periodo:', error);
     alert('Error al cargar información de la carrera');
   }
+}
+
+// Activa el botón después de la cuenta regresiva
+function _esperarBotonCambio(btn, texto) {
+  let resta = SEGUNDOS_ESPERA_CAMBIO;
+  const pintar = () => {
+    btn.textContent = resta > 0 ? `${texto} (${resta})` : texto;
+    btn.disabled = resta > 0;
+    btn.style.opacity = resta > 0 ? '0.5' : '1';
+  };
+  pintar();
+  const reloj = setInterval(() => {
+    resta--;
+    pintar();
+    if (resta <= 0) clearInterval(reloj);
+  }, 1000);
 }
 
 // MODIFICADO: Ejecutar cambio de periodo con validación del tipo de periodo
