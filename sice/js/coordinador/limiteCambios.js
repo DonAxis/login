@@ -55,7 +55,7 @@ function limModal({ titulo, html, aceptar = 'Entendido', cancelar = null, espera
         <div style="padding:20px;font-size:1.15rem;line-height:1.5;color:#222;">${html}</div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 20px;">
           ${cancelar ? `<button data-r="no" style="flex:1;min-width:180px;padding:14px;background:#eee;color:#222;border:2px solid #999;border-radius:8px;font-size:1.05rem;font-weight:700;cursor:pointer;">${cancelar}</button>` : ''}
-          <button data-r="si" disabled style="flex:1;min-width:180px;padding:14px;background:${tranquilo ? '#455a64' : '#d50000'};color:white;border:none;border-radius:8px;font-size:1.05rem;font-weight:700;cursor:pointer;opacity:0.5;"></button>
+          <button data-r="si" disabled style="flex:1;min-width:180px;padding:14px;background:#455a64;color:white;border:none;border-radius:8px;font-size:1.05rem;font-weight:700;cursor:pointer;opacity:0.5;"></button>
         </div>
       </div>`;
     const btnSi = fondo.querySelector('[data-r="si"]');
@@ -220,7 +220,7 @@ function _limAlCambiar(parcial, actual) {
   if (!otro) return;
   actual.sel.value = actual.sel.dataset.original;
   limModal({
-    titulo: 'MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ',
+    titulo: 'PARA MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ',
     html: `<p style="margin:0 0 12px;">En <strong>${_limEtiqueta(parcial)}</strong> ya moviste la calificación de:</p>
       <p style="margin:0 0 12px;font-size:1.3rem;font-weight:800;text-align:center;">${_limEsc(otro.alumno.nombre)}</p>
       <p style="margin:0;">La calificación de <strong>${_limEsc(actual.alumno.nombre)}</strong> <strong style="color:#d50000;">NO se cambió</strong>. Si es a quien querías corregir, primero regresa la otra a como estaba.</p>`
@@ -258,7 +258,7 @@ function limValidar(usos, cambios, asig, alumnoIds) {
       throw _limError('EL CAMBIO YA SE USÓ', `El único cambio de <strong>${_limEtiqueta(p)}</strong> en esta materia ya se usó.`);
     }
     if (delParcial.length > 1) {
-      throw _limError('MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ', `Intentaste cambiar a <strong>${delParcial.length} alumnos</strong> en <strong>${_limEtiqueta(p)}</strong>.`);
+      throw _limError('PARA MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ', `Intentaste cambiar a <strong>${delParcial.length} alumnos</strong> en <strong>${_limEtiqueta(p)}</strong>.`);
     }
     nuevos.push({
       parcial: p,
