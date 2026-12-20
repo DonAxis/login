@@ -220,7 +220,7 @@ function _limAlCambiar(parcial, actual) {
   if (!otro) return;
   actual.sel.value = actual.sel.dataset.original;
   limModal({
-    titulo: 'PARA MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ',
+    titulo: 'Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz',
     html: `<p style="margin:0 0 12px;">En <strong>${_limEtiqueta(parcial)}</strong> ya moviste la calificación de:</p>
       <p style="margin:0 0 12px;font-size:1.3rem;font-weight:800;text-align:center;">${_limEsc(otro.alumno.nombre)}</p>
       <p style="margin:0;">La calificación de <strong>${_limEsc(actual.alumno.nombre)}</strong> <strong style="color:#d50000;">NO se cambió</strong>. Si es a quien querías corregir, primero regresa la otra a como estaba.</p>`
@@ -255,10 +255,10 @@ function limValidar(usos, cambios, asig, alumnoIds) {
     const delParcial = cambios.filter(c => c.parcial === p);
     if (!delParcial.length) continue;
     if (_limUsoDe(usos, p, asig.codigoGrupo, alumnoIds)) {
-      throw _limError('EL CAMBIO YA SE USÓ', `El único cambio de <strong>${_limEtiqueta(p)}</strong> en esta materia ya se usó.`);
+      throw _limError('EL CAMBIO YA SE USÓ', `El único cambio de <strong>${_limEtiqueta(p)}</strong> en esta materia ya se usó. Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz.`);
     }
     if (delParcial.length > 1) {
-      throw _limError('PARA MÁS DE UNA CORRECCIÓN, ACUDIR CON JOSUÉ', `Intentaste cambiar a <strong>${delParcial.length} alumnos</strong> en <strong>${_limEtiqueta(p)}</strong>.`);
+      throw _limError('Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz', `Intentaste cambiar a <strong>${delParcial.length} alumnos</strong> en <strong>${_limEtiqueta(p)}</strong>.`);
     }
     nuevos.push({
       parcial: p,

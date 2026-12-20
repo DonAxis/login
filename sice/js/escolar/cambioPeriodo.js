@@ -7,7 +7,7 @@ let _egresadosPendientes = []; // alumnos del último periodo detectados al cerr
 const DIAS_MINIMOS_ENTRE_CAMBIOS = 10; // TEMPORAL (2026-12-16, pedido del usuario): regresar a 30 cuando avise
 const PCT_PENDIENTES_AVISO = 20;       // % de calificaciones sin capturar que pide confirmación extra
 let _analisisCierre = null;            // { carreraId, asignaciones, esperadas, capturadas, pendientes, pct }
-const SEGUNDOS_ESPERA_CAMBIO = 4;      // el botón "Avanzar" tarda en activarse para que se lea el aviso
+const SEGUNDOS_ESPERA_CAMBIO = 10;     // el botón "Avanzar" tarda en activarse para que se lea el aviso
 let _cambioPeriodoEnCurso = false;     // evita doble clic / doble envío
 
 // Cuenta cuántas calificaciones finales faltan en el ciclo que se va a cerrar.
