@@ -4,6 +4,8 @@
 // Cuenta como cambio: modificar o borrar un parcial (o examen final) YA capturado.
 // No cuenta: capturar por primera vez, faltas, extraordinario ni ETS.
 // Cada parcial tiene su propio cambio: no se juntan ni se pasan a otro parcial o materia.
+// Al capturarse el siguiente parcial (o examen final) de algún alumno, el anterior se CIERRA
+// aunque no se haya usado su cambio. Con un solo parcial no hay siguiente: nunca se cierra.
 //
 // Tampoco cuenta corregir lo que un alumno trae de un ciclo ANTERIOR (repite la materia):
 // Cambiar Periodo no limpia calificaciones, así que llegan capturadas y el profesor no puede
@@ -88,6 +90,26 @@ function _limPreviosDe(alumno, datos, previosGuardados, ctx) {
     _limNorm((datos.parciales || {})[p]) !== '' && (esViejo || marcados.includes(p)));
 }
 
+// Lo capturado de un alumno que cuenta para el límite. vigente = documento de este ciclo
+function _limFila(alumno, datos, previosGuardados, ctx) {
+  const previos = _limPreviosDe(alumno, datos, previosGuardados, ctx);
+  const f = datos.fechaActualizacion;
+  return {
+    id: alumno.id,
+    cuenta: LIM_PARCIALES.filter(p => _limNorm((datos.parciales || {})[p]) !== '' && !previos.includes(p)),
+    vigente: !(f && f.toMillis && ctx.fechaCambio && f.toMillis() < ctx.fechaCambio)
+  };
+}
+
+// true si ya se capturó un parcial posterior en el grupo. Las calificaciones de un ciclo
+// anterior (alumno sin reinscribir) solo cierran los parciales de ese mismo alumno.
+function _limCerrado(parcial, alumnoId, filas, usos, codigoGrupo) {
+  const ids = filas.map(f => f.id);
+  return LIM_PARCIALES.slice(LIM_PARCIALES.indexOf(parcial) + 1).some(sig =>
+    _limUsoDe(usos, sig, codigoGrupo, ids) ||
+    filas.some(f => f.cuenta.includes(sig) && (f.vigente || f.id === alumnoId)));
+}
+
 // true si modificar ese parcial gasta el cambio (ya capturado y de este ciclo)
 function limCuenta(alumno, parcial) {
   return _limNorm(alumno.calificaciones[parcial]) !== '' && !(alumno._limPrevios || []).includes(parcial);
@@ -140,6 +162,8 @@ async function limPrepararTabla() {
     if (!aviso.isConnected) return; // ya se abrió otra materia
 
     const ids = alumnosCalifMateria.map(a => a.id);
+    const filas = alumnosCalifMateria.map(a =>
+      _limFila(a, { parciales: a.calificaciones, fechaActualizacion: a.fechaActualizacion }, previos, ctx));
     const cajas = [];
     alumnosCalifMateria.forEach(a => {
       a._limPrevios = _limPreviosDe(a, { parciales: a.calificaciones, fechaActualizacion: a.fechaActualizacion }, previos, ctx);
@@ -168,16 +192,27 @@ async function limPrepararTabla() {
         const alumno = alumnosCalifMateria.find(a => a.id === uso.alumnoId);
         const quien = await _limNombre(uso.uid);
         cajas.push(`<div style="background:#d50000;color:white;padding:12px 16px;border-radius:8px;margin-bottom:8px;font-size:1.05rem;">
-          <strong>🔒 ${_limEtiqueta(p)}: CAMBIO YA USADO. No se puede modificar.</strong><br>
+          <strong>${_limEtiqueta(p)}: CAMBIO YA USADO. No se puede modificar.</strong><br>
+          Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz.<br>
           <span style="font-size:0.92rem;">Alumno: ${_limEsc(alumno ? alumno.nombre : 'ya no está en el grupo')} · Lo hizo: ${_limEsc(quien)} · ${new Date(uso.fecha).toLocaleString('es-MX')}</span>
         </div>`);
+        continue;
+      }
+      const cerrados = selects.filter(x => _limCerrado(p, x.alumno.id, filas, usos, asig.codigoGrupo));
+      cerrados.forEach(x => _limBloquear(x.sel, 'Parcial cerrado: ya se capturó el siguiente'));
+      if (cerrados.length === selects.length) {
+        cajas.push(`<div style="background:#eceff1;color:#263238;border:2px solid #90a4ae;padding:10px 16px;border-radius:8px;margin-bottom:8px;font-size:1.05rem;">
+          <strong>${_limEtiqueta(p)}: CERRADO.</strong> Ya se capturó el siguiente parcial.<br>
+          Para corregirlo, el profesor debe acudir con el coordinador Josué Muñoz.
+        </div>`);
       } else {
-        selects.forEach(x => {
+        const siguiente = esMaestriaCoord ? null : LIM_PARCIALES[LIM_PARCIALES.indexOf(p) + 1];
+        selects.filter(x => !cerrados.includes(x)).forEach(x => {
           _limDesbloquear(x.sel);
           x.sel.addEventListener('change', () => _limAlCambiar(p, x));
         });
         cajas.push(`<div style="background:#fff3cd;color:#5f4300;border:2px solid #ff9800;padding:10px 16px;border-radius:8px;margin-bottom:8px;font-size:1.05rem;">
-          <strong>⚠️ ${_limEtiqueta(p)}: queda 1 solo cambio</strong> (un alumno, una vez).
+          <strong>${_limEtiqueta(p)}: queda 1 solo cambio</strong> (un alumno, una vez).${siguiente ? ` Se cierra cuando se capture el ${_limEtiqueta(siguiente)}.` : ''}
         </div>`);
       }
     }
@@ -249,13 +284,18 @@ function limConfirmar(cambios) {
 
 // Dentro de la transacción: valida el límite y devuelve los usos que hay que guardar.
 // cambios: [{ parcial, alumnoId }] comparados contra lo que hay en Firestore en ese instante.
-function limValidar(usos, cambios, asig, alumnoIds) {
+// filas: _limFila de cada alumno del grupo, con esos mismos datos.
+function limValidar(usos, cambios, asig, filas) {
+  const alumnoIds = filas.map(f => f.id);
   const nuevos = [];
   for (const p of LIM_PARCIALES) {
     const delParcial = cambios.filter(c => c.parcial === p);
     if (!delParcial.length) continue;
     if (_limUsoDe(usos, p, asig.codigoGrupo, alumnoIds)) {
       throw _limError('EL CAMBIO YA SE USÓ', `El único cambio de <strong>${_limEtiqueta(p)}</strong> en esta materia ya se usó. Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz.`);
+    }
+    if (delParcial.some(c => _limCerrado(p, c.alumnoId, filas, usos, asig.codigoGrupo))) {
+      throw _limError('PARCIAL CERRADO', `<strong>${_limEtiqueta(p)}</strong> ya no se puede modificar porque ya se capturó el siguiente parcial. Para corregirlo, el profesor debe acudir con el coordinador Josué Muñoz.`);
     }
     if (delParcial.length > 1) {
       throw _limError('Para más de una corrección, el profesor debe acudir con el coordinador Josué Muñoz', `Intentaste cambiar a <strong>${delParcial.length} alumnos</strong> en <strong>${_limEtiqueta(p)}</strong>.`);

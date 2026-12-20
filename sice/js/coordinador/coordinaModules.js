@@ -4306,6 +4306,7 @@ async function guardarTodasCalificacionesCoord() {
             const docs = await Promise.all(refs.map(ref => tx.get(ref)));
             const escrituras = [];
             const cambiosReales = [];
+            const filas = docs.map((doc, i) => _limFila(alumnos[i], doc.exists ? doc.data() : {}, previos, limCtx));
 
             docs.forEach((doc, i) => {
                 const alumno = alumnos[i];
@@ -4402,7 +4403,7 @@ async function guardarTodasCalificacionesCoord() {
 
             const limDatos = {};
             if (limitado && cambiosReales.length) {
-                limDatos.usos = [...usos, ...limValidar(usos, cambiosReales, asig, alumnos.map(a => a.id))];
+                limDatos.usos = [...usos, ...limValidar(usos, cambiosReales, asig, filas)];
             }
             if (Object.keys(previosNuevos).length) limDatos.previos = { ...previos, ...previosNuevos };
             if (Object.keys(limDatos).length) tx.set(limCtx.ref, limDatos, { merge: true });
