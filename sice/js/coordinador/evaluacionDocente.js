@@ -322,7 +322,7 @@ async function evdVerProfesor(profesorId) {
     <h4 style="color:${EVD_ORIGEN[origen].color}">${EVD_ORIGEN[origen].nombre}</h4>
     <small>${evdEsc(detalle)} · ${evdNumAlumnos(n)}</small>`;
 
-  // Materias: una tarjeta desplegable por materia
+  // Materias: una tarjeta por materia, siempre cerrada; el coordinador abre la que quiera
   const agruparMaterias = (docs, clave) => {
     const m = new Map();
     docs.forEach(d => {
@@ -334,14 +334,14 @@ async function evdVerProfesor(profesorId) {
     return [...m.values()].map(x => ({ ...x, ciclos: [...x.ciclos].sort().reverse() }))
       .sort((a, b) => b.ciclos[0].localeCompare(a.ciclos[0]) || (a.materia || '').localeCompare(b.materia || '', 'es'));
   };
-  const tarjetaMateria = (m, origen, abierta) => {
+  const tarjetaMateria = (m, origen) => {
     const ok = m.docs.length >= EVD_MIN_ALUMNOS;
     const agg = evdAgregar(m.docs);
     // El promedio de la carrera cargado es el del ciclo elegido: solo se compara con ese
     const ref = origen === 'carrera' && m.ciclos[0] === _evdCiclo ? carreraActual : null;
     const detalle = [origen === 'carrera' ? m.grupo : '', m.ciclos.join(', '), `${m.docs.length} resp.`].filter(Boolean).join(' · ');
     return `
-      <details class="evd-mat" style="--evd-o:${EVD_ORIGEN[origen].color}" ${abierta ? 'open' : ''}>
+      <details class="evd-mat" style="--evd-o:${EVD_ORIGEN[origen].color}">
         <summary>
           <span><b>${evdEsc(m.materia)}</b><small>${evdEsc(detalle)}</small></span>
           ${ok ? `<b style="color:${evdColor(agg.general)}">${evdFmt(agg.general)}</b>` : ''}
@@ -453,10 +453,10 @@ async function evdVerProfesor(profesorId) {
           <span><i style="background:${EVD_ORIGEN.carrera.color}"></i>Profesor</span>
           <span><i style="background:#cfcfcf"></i>Promedio de la carrera</span>
         </div>
-        ${matsCarrera.map(m => tarjetaMateria(m, 'carrera', m.ciclos[0] === _evdCiclo)).join('')}
+        ${matsCarrera.map(m => tarjetaMateria(m, 'carrera')).join('')}
         ${matsAcademia.length ? `
         <h4 style="color:${EVD_ORIGEN.academia.color};margin-top:10px">Materias · Academia (${matsAcademia.length})</h4>
-        ${matsAcademia.map(m => tarjetaMateria(m, 'academia', matsAcademia.length <= 3)).join('')}` : ''}
+        ${matsAcademia.map(m => tarjetaMateria(m, 'academia')).join('')}` : ''}
       </div>
     </div>
 
