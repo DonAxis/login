@@ -509,6 +509,83 @@ input:focus {
   }
 }
 
+/* ===== Aviso "No olvides evaluar" (encima de la boleta) ===== */
+.aviso-evalua {
+  width: min(400px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0 26px 26px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 22px;
+  text-align: center;
+  color: #EAF7EE;
+  background:
+    linear-gradient(rgba(39, 105, 62, 0.88), rgba(30, 84, 49, 0.95)),
+    url('../../assets/index/fondo-evalua.svg') center / cover no-repeat,
+    #27693E;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.aviso-evalua::backdrop {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.aviso-evalua-cerrar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  color: #FFFFFF;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aviso-evalua-imagen {
+  display: block;
+  /* de orilla a orilla; en pantallas bajas se recorta por abajo (los tenis) para que quepa el botón */
+  width: calc(100% + 52px);
+  height: min(430px, 52vh, 100vh - 325px);
+  height: min(430px, 52svh, 100svh - 325px); /* svh: descuenta la barra del navegador móvil */
+  margin: 0 -26px 18px;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.aviso-evalua h2 {
+  margin: 0 0 10px;
+  font-size: 1.7rem;
+  line-height: 1.2;
+  color: #FFFFFF;
+}
+
+.aviso-evalua p {
+  margin: 0 0 24px;
+  font-size: 1.05rem;
+  color: #EAF7EE;
+}
+
+.aviso-evalua-boton {
+  display: block;
+  padding: 15px 20px;
+  border-radius: 12px;
+  background: #FBF5E6;
+  color: #1B4D2C;
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.aviso-evalua-cerrar:focus-visible,
+.aviso-evalua-boton:focus-visible {
+  outline: 3px solid #FFFFFF;
+  outline-offset: 3px;
+}
+
 /* Estilos para móvil */
 @media (max-width: 768px) {
   body {

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com">
   <link rel="preconnect" href="https://consultar-boleta-1094486519116.northamerica-south1.run.app">
-  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css?v=6">
+  <link rel="stylesheet" type="text/css" href="sice/css/modules/controlAlumnoEstilo.css?v=8">
 </head>
 <body>
 
@@ -112,6 +112,16 @@
       <span class="tarjeta-evalua-flecha" aria-hidden="true">›</span>
     </a>
   </div>
+
+  <!-- AVISO "NO OLVIDES EVALUAR": aparece sobre la boleta solo si al alumno le falta evaluar
+       (ver avisarEvaluacionPendiente) -->
+  <dialog id="avisoEvalua" class="aviso-evalua" aria-labelledby="avisoEvaluaTitulo">
+    <button type="button" class="aviso-evalua-cerrar" onclick="cerrarAvisoEvaluacion()" aria-label="Cerrar">&#x2715;</button>
+    <img src="sice/assets/index/aviso-evalua.webp" alt="" width="720" height="885" loading="lazy" class="aviso-evalua-imagen">
+    <h2 id="avisoEvaluaTitulo">¡No olvides evaluar a tus profesores!</h2>
+    <p>Es anónimo y toma pocos minutos.</p>
+    <a href="evaluacion/" class="aviso-evalua-boton" onclick="prepararEvaluacion(); cerrarAvisoEvaluacion()">Evaluar ahora</a>
+  </dialog>
 
   <!-- Firebase SDK -->
   <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
@@ -397,6 +407,49 @@ async function mostrarInformacionAlumno(desdeCache = false) {
   // Mostrar resultado, ocultar formulario
   document.getElementById('loginCard').style.display = 'none';
   document.getElementById('resultado').style.display = 'block';
+
+  avisarEvaluacionPendiente(); // sin await: la boleta no espera al aviso
+}
+
+// ── Aviso "No olvides evaluar a tus profesores" ──
+// La ventanilla de la evaluación responde 'ok' solo si la evaluación ya está abierta para
+// este alumno y todavía no la contesta. Con cualquier otra respuesta, o si falla, no se
+// muestra nada: la boleta nunca depende de esto.
+const URL_EVALUACION_DOCENTE = 'https://evaluacion-docente-1094486519116.northamerica-south1.run.app';
+
+async function avisarEvaluacionPendiente() {
+  // Abierta por el coordinador con el botón "Ver" (?m=...&e=...): no es el alumno
+  if (new URLSearchParams(window.location.search).has('m')) return;
+
+  const alumno = alumnoActual;
+  if (!alumno || !alumno.matricula || !alumno.email) return;
+
+  try {
+    // Ya evaluó: no volver a preguntar en esta pestaña
+    const clave = `evalDocente_hecha_${alumno.matricula}`;
+    if (sessionStorage.getItem(clave)) return;
+
+    const resp = await fetch(URL_EVALUACION_DOCENTE, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ accion: 'materias', matricula: alumno.matricula, email: alumno.email })
+    });
+    const datos = await resp.json();
+
+    if (datos.estado === 'ya_evaluo') sessionStorage.setItem(clave, '1');
+
+    // Si mientras tanto presionó "Nueva Consulta", el aviso ya no corresponde
+    if (datos.estado !== 'ok' || alumnoActual !== alumno) return;
+
+    const aviso = document.getElementById('avisoEvalua');
+    if (aviso.showModal && !aviso.open) aviso.showModal();
+  } catch (e) {
+    console.warn('No se pudo revisar la evaluación docente:', e.message);
+  }
+}
+
+function cerrarAvisoEvaluacion() {
+  document.getElementById('avisoEvalua').close();
 }
 
 async function cargarMateriasYCalificaciones() {
