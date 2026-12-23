@@ -126,7 +126,7 @@ async function cargarEvaluacionDocente(forzar = false, ciclo = null) {
     _evdCiclo = null;
     _evdPorProfesorCache.clear();
   }
-  if (forzar) { _evdPorProfesorCache.clear(); _evdVigente.delete(carreraId); } // Actualizar relee también el periodo
+  if (forzar) { medCargar(true); _evdPorProfesorCache.clear(); _evdVigente.delete(carreraId); } // Actualizar relee también el periodo
 
   let vigente;
   try {
@@ -210,6 +210,7 @@ function evdRenderLista() {
               <b>${evdEsc(p.nombre)}</b>
               <small>${p.materias.size} materia${p.materias.size === 1 ? '' : 's'} en este ciclo${ok && evdReserva(p.alumnos) ? ` · <i>${evdReserva(p.alumnos)}</i>` : ''}</small>
             </div>
+            <span data-evd-medalla="${evdEsc(p.id)}"></span>
             ${ok
               ? `${evdNota('carrera', agg.general, evdNumAlumnos(p.alumnos))}
                  <div data-evd-general="${evdEsc(p.id)}">${evdNotaGeneral(p.id)}</div>
@@ -222,6 +223,20 @@ function evdRenderLista() {
     </div>`;
 
   evdCargarGenerales(visibles.map(p => p.id));
+  evdPonerMedallas();
+}
+
+// Medallas Top 10 (/evaluacion/medallas.js): en la lista, la más reciente y "+n";
+// en el detalle, la colección completa. Se llenan al llegar; si fallan no se muestra nada.
+async function evdPonerMedallas() {
+  const datos = await medCargar();
+  document.querySelectorAll('#evdContenido [data-evd-medalla]').forEach(el => {
+    const m = medDeProfesor(datos, el.dataset.evdMedalla);
+    el.innerHTML = m.length ? medInsignia(m[0], m.length - 1) : '';
+  });
+  document.querySelectorAll('#evdContenido [data-evd-medallas]').forEach(el => {
+    el.innerHTML = medDeProfesor(datos, el.dataset.evdMedallas).map(m => medInsignia(m)).join('');
+  });
 }
 
 // ── "General" de cada profesor (todas sus carreras y ciclos) ──
@@ -415,6 +430,7 @@ async function evdVerProfesor(profesorId) {
       <div class="evd-ficha-persona">
         <div class="evd-avatar">${evdEsc(iniciales)}</div>
         <h3>${evdEsc(p.nombre)}</h3>
+        <div class="evd-medallas" data-evd-medallas="${evdEsc(p.id)}"></div>
         ${evdNota('carrera', aActual.general, `Ciclo ${_evdCiclo} · ${evdNumAlumnos(p.alumnos)}`)}
         ${evdReserva(p.alumnos) ? `<small><i>${evdReserva(p.alumnos)}</i></small>` : ''}
         ${variosCiclos ? evdNota('carrera', aCarrera.general, `Todos los ciclos · ${evdNumAlumnos(nCarrera)}`) : ''}
@@ -482,6 +498,7 @@ async function evdVerProfesor(profesorId) {
       ${cajaComentarios(comAcademia, 'evd-coment-acad')}
     </div>` : ''}`;
   window.scrollTo(0, 0);
+  evdPonerMedallas();
 }
 
 // ── Cálculos ──
@@ -708,6 +725,7 @@ function evdEstilos() {
     .evd-origen-nombre { color:var(--evd-o); font-weight:700; font-size:.9rem; }
     .evd-origen .evd-pill { justify-self:end; }
     .evd-origen small { grid-column:1 / -1; color:#888; }
+    .evd-medallas { display:flex; flex-wrap:wrap; gap:8px 14px; justify-content:center; }
     .evd-profe .evd-origen { width:170px; box-sizing:border-box; }
     .evd-ficha-persona .evd-origen { width:100%; box-sizing:border-box; }
     .evd-mat-fila { display:grid; grid-template-columns:92px 1fr 38px; gap:8px; align-items:center; font-size:.8rem; margin:4px 0; }

@@ -177,7 +177,7 @@
  color: #999;
  }
  </style>
- <link rel="stylesheet" href="../../css/modules/coordinadorMovil.css?v=1">
+ <link rel="stylesheet" href="../../css/modules/coordinadorMovil.css?v=2">
 </head>
 <body>
 
@@ -200,8 +200,8 @@
  <div id="headerCoordinador" style="background: linear-gradient(135deg, #888 0%, #666 100%); color: white; padding: 15px 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); opacity: 0; transition: all 0.5s ease;">
  
  
-<!-- Lado izquierdo: Titulo y selector de carrera -->
- <div style="flex: 0 0 auto;">
+<!-- Lado izquierdo: Titulo y selector de carrera (un nombre largo baja de renglon) -->
+ <div style="flex: 1 1 0; min-width: 0;">
  
  <!-- Fila 1: Panel de Coordinador (solo) -->
  <div style="margin-bottom: 5px;">
@@ -210,7 +210,7 @@
  
  <!-- Fila 2: Nombre de la carrera (grande) -->
  <div id="carreraInfo" style="margin-bottom: 8px;">
- <h1 style="margin: 0; font-size: 2rem; font-weight: 800; color: white; text-shadow: 2px 2px 6px rgba(0,0,0,0.25); line-height: 1.2;">
+ <h1 style="margin: 0; text-align: left; font-size: 2rem; font-weight: 800; color: white; text-shadow: 2px 2px 6px rgba(0,0,0,0.25); line-height: 1.2;">
  <span style="font-size: 0.75em; font-weight: 600; color: rgba(255,255,255,0.9);">Carrera:</span>
  <span id="carreraNombreDisplay">Cargando...</span>
  </h1>
@@ -218,10 +218,10 @@
  
  <!-- Fila 3: Selector + Carreras asignadas -->
  <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
- <div id="selectorCarreras" style="display: none; align-items: center; gap: 8px;">
+ <div id="selectorCarreras" style="display: none; max-width: 100%; align-items: center; gap: 8px;">
  <label style="font-weight: 500; color: rgba(255,255,255,0.85); font-size: 0.85rem;">Cambiar carrera:</label>
  <select id="selectCarrera" onchange="cambiarCarreraActiva()" 
- style="padding: 5px 10px; border: 2px solid white; border-radius: 6px; font-size: 0.85rem; font-weight: 600; background: white; color: #333; cursor: pointer; min-width: 180px;">
+ style="padding: 5px 10px; border: 2px solid white; border-radius: 6px; font-size: 0.85rem; font-weight: 600; background: white; color: #333; cursor: pointer; min-width: 180px; max-width: 100%;">
  <option value="">Cargando...</option>
  </select>
  </div>
@@ -234,7 +234,7 @@
  </div>
  
  <!-- Lado derecho: Info del usuario -->
- <div style="text-align: right;">
+ <div style="flex: 0 1 auto; max-width: 55%; margin-left: 20px; text-align: right;">
  <p style="margin: 3px 0; font-size: 0.9rem;"><strong>Nombre:</strong> <span id="nombreUsuario">Cargando...</span></p>
  <p style="margin: 3px 0; font-size: 0.9rem;"><strong>Email:</strong> <span id="emailUsuario">Cargando...</span></p>
  <p style="margin: 3px 0; font-size: 0.9rem;"><strong>Carrera:</strong> <span id="carreraUsuario">Cargando...</span></p>
@@ -1181,9 +1181,10 @@
   <script src="../../js/coordinador/coordinaModules.js?v=10"></script>
   <script src="../../js/coordinador/coordinadorN.js"></script>
   <script src="../../../evaluacion/preguntas.js?v=7"></script>
-  <script src="../../js/coordinador/evaluacionDocente.js?v=10"></script>
+  <script src="../../../evaluacion/medallas.js?v=1"></script>
+  <script src="../../js/coordinador/evaluacionDocente.js?v=11"></script>
   <script src="../../../evaluacion/resultados.js?v=3"></script>
-  <script src="../../js/admin/reporteEvaluacion.js?v=5"></script>
+  <script src="../../js/admin/reporteEvaluacion.js?v=6"></script>
   
   <script src="../../js/escolar/controlAlumnoEspecial.js?v=4"></script>  
   <script src="../../js/escolar/cambioPeriodo.js?v=6"></script>

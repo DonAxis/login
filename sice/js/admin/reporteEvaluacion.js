@@ -113,20 +113,22 @@ async function abrirReporteEvaluacion(modo = 'actual') {
   }
 }
 
+async function _repEvalCargarCarreras() {
+  if (_repEvalCarreras) return;
+  const snap = await db.collection('carreras').get();
+  const cfgs = await Promise.all(snap.docs.map(d => db.collection('config').doc(`periodo_${d.id}`).get()));
+  _repEvalCarreras = {};
+  snap.docs.forEach((d, i) => {
+    _repEvalCarreras[d.id] = {
+      nombre: d.data().nombre || d.id,
+      ciclo: cfgs[i].exists ? String(cfgs[i].data().periodo || '') : ''
+    };
+  });
+}
+
 async function _repEvalLeer(modo) {
   if (_repEvalCache[modo]) return _repEvalCache[modo];
-
-  if (!_repEvalCarreras) {
-    const snap = await db.collection('carreras').get();
-    const cfgs = await Promise.all(snap.docs.map(d => db.collection('config').doc(`periodo_${d.id}`).get()));
-    _repEvalCarreras = {};
-    snap.docs.forEach((d, i) => {
-      _repEvalCarreras[d.id] = {
-        nombre: d.data().nombre || d.id,
-        ciclo: cfgs[i].exists ? String(cfgs[i].data().periodo || '') : ''
-      };
-    });
-  }
+  await _repEvalCargarCarreras();
 
   const nPreg = INSTRUMENTO.dimensiones.reduce((s, d) => s + d.preguntas.length, 0);
   const valido = d => d.version === INSTRUMENTO.version && Array.isArray(d.respuestas) && d.respuestas.length === nPreg;
@@ -174,6 +176,7 @@ function _repEvalPintar(modo, { docs, nPreg }) {
       <button class="evr-btn" ${modo === 'actual' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="abrirReporteEvaluacion('actual')">Ciclo actual</button>
       <button class="evr-btn" ${modo === 'historico' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="abrirReporteEvaluacion('historico')">Histórico</button>
       <button class="evr-btn" ${_repEvalVista === 'ranking' ? 'style="background:#6A2135;color:#fff"' : ''} onclick="verRankingEvaluacion(${_repEvalVista !== 'ranking'})">${_repEvalVista === 'ranking' ? 'Volver al reporte' : 'Ranking de profesores'}</button>
+      ${typeof abrirTopProfesores === 'function' /* solo lo carga el admin */ ? '<button class="evr-btn" onclick="abrirTopProfesores()">Medallas Top 10</button>' : ''}
       <button class="evr-btn" onclick="imprimirReporteEvaluacion()">Imprimir / PDF</button>
     </div>`;
 
@@ -269,7 +272,29 @@ function _repEvalPintar(modo, { docs, nPreg }) {
   _repEvalCaja(selector + contenido);
 }
 
-// Profesores ordenados por promedio general (empate: más alumnos primero)
+// Profesores ordenados por promedio general (empate: más alumnos primero). Sin mínimo.
+// Lo usan el ranking y las medallas Top 10 (topProfesores.js).
+function _repEvalPorProfesor(docs, nPreg) {
+  const porProfe = new Map();
+  docs.forEach(d => {
+    const k = d.profesorId || d.profesorNombre || '?';
+    if (!porProfe.has(k)) porProfe.set(k, []);
+    porProfe.get(k).push(d);
+  });
+  return [...porProfe.entries()].map(([id, pd]) => {
+    const t = _repEvalAgregar(pd, nPreg);
+    const a = evrAgregar(t);
+    const nombres = pd.map(d => d.profesorNombre).filter(Boolean);
+    return {
+      id,
+      nombre: nombres.length ? nombres[nombres.length - 1] : 'Sin nombre',
+      carreras: [...new Set(pd.map(d => (_repEvalCarreras[d.carreraId] && _repEvalCarreras[d.carreraId].nombre) || d.carreraId))].sort().join(', '),
+      materias: new Set(pd.map(d => d.materiaId)).size,
+      alumnos: t.alumnos, evaluaciones: pd.length, a, general: a ? a.general : null
+    };
+  }).sort((x, y) => (y.general ?? -1) - (x.general ?? -1) || y.alumnos - x.alumnos || x.nombre.localeCompare(y.nombre));
+}
+
 function _repEvalRanking(selector, titulo, docs, nPreg) {
   const carrerasConDatos = [...new Set(docs.map(d => d.carreraId))]
     .map(id => ({ id, nombre: (_repEvalCarreras[id] && _repEvalCarreras[id].nombre) || id || 'Sin carrera' }))
@@ -287,27 +312,10 @@ function _repEvalRanking(selector, titulo, docs, nPreg) {
     </div>`;
 
   const ds = _repEvalFiltro ? docs.filter(d => d.carreraId === _repEvalFiltro) : docs;
-  const porProfe = new Map();
-  ds.forEach(d => {
-    const k = d.profesorId || d.profesorNombre || '?';
-    if (!porProfe.has(k)) porProfe.set(k, []);
-    porProfe.get(k).push(d);
-  });
-
-  const todos = [...porProfe.values()].map(pd => {
-    const t = _repEvalAgregar(pd, nPreg);
-    const a = evrAgregar(t);
-    const nombres = pd.map(d => d.profesorNombre).filter(Boolean);
-    return {
-      nombre: nombres.length ? nombres[nombres.length - 1] : 'Sin nombre',
-      carreras: [...new Set(pd.map(d => (_repEvalCarreras[d.carreraId] && _repEvalCarreras[d.carreraId].nombre) || d.carreraId))].sort().join(', '),
-      materias: new Set(pd.map(d => d.materiaId)).size,
-      alumnos: t.alumnos, evaluaciones: pd.length, a, general: a ? a.general : null
-    };
-  });
+  const todos = _repEvalPorProfesor(ds, nPreg);
   // Filtro de mínimo (ver REP_EVAL_MIN_RANKING arriba)
   const campoMin = _repEvalCriterio === 'evaluaciones' ? 'evaluaciones' : 'alumnos';
-  const lista = todos.filter(p => p[campoMin] >= REP_EVAL_MIN_RANKING).sort((x, y) => (y.general ?? -1) - (x.general ?? -1) || y.alumnos - x.alumnos || x.nombre.localeCompare(y.nombre));
+  const lista = todos.filter(p => p[campoMin] >= REP_EVAL_MIN_RANKING);
 
   const fuera = todos.length - lista.length;
   const txtCriterio = campoMin === 'evaluaciones'

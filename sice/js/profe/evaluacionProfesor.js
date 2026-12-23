@@ -68,6 +68,7 @@ function _evpPintar(cont, d) {
   const ciclos = (d.ciclos || []).join(', ');
   const sinNada = (d.general.alumnos || 0) === 0;
   cont.innerHTML = `
+    <div id="evpMedallas"></div>
     <p class="evr-nota">Resultados anónimos de lo que contestaron tus alumnos (escala 1 a 5).
       Solo se muestran promedios, sin nombres de alumnos.</p>
     ${sinNada
@@ -77,6 +78,20 @@ function _evpPintar(cont, d) {
           ${evrBloque('Periodo actual', ciclos ? `Ciclo ${ciclos} · ${d.actual.alumnos} alumnos` : 'Sin evaluaciones en el ciclo actual', d.actual, d.min)}
         </div>`}
     ${_evpComentarios(d)}`;
+  _evpMedallas();
+}
+
+// ── MEDALLAS TOP 10 (2026-12-23, pendiente de autorización) ──
+// APAGADO: solo aparecen si en Firestore config/topProfesores existe visibleProfesores = true
+// (tipo booleano). El profesor ve únicamente las suyas.
+async function _evpMedallas() {
+  const usuario = firebase.auth().currentUser;
+  const datos = await medCargar();
+  const cont = document.getElementById('evpMedallas');
+  if (!cont || !usuario || datos.visibleProfesores !== true) return;
+  const mias = medDeProfesor(datos, usuario.uid);
+  if (mias.length) cont.innerHTML = `<div class="evr-caja"><h3>Tus medallas</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:12px 22px">${mias.map(m => medInsignia(m)).join('')}</div></div>`;
 }
 
 // ── COMENTARIOS DE LOS ALUMNOS (2026-12-16, pendiente de aprobación) ──
