@@ -322,7 +322,7 @@ function _repEvalRanking(selector, titulo, docs, nPreg) {
   const dims = INSTRUMENTO.dimensiones.map(d => d.nombre);
   const filas = lista.map((p, i) => `<tr>
       <td style="text-align:center;font-weight:700;color:#6A2135">${i + 1}</td>
-      <td>${evrEsc(p.nombre)}${_repEvalFiltro ? '' : `<br><small style="color:#888">${evrEsc(p.carreras)}</small>`}</td>
+      <td><b style="font-size:16px">${evrEsc(p.nombre)}</b>${_repEvalFiltro ? '' : `<br><small style="color:#888">${evrEsc(p.carreras)}</small>`}</td>
       <td style="text-align:center">${p.alumnos}</td>
       <td style="text-align:center">${p.evaluaciones}</td>
       <td style="text-align:center">${p.materias}</td>
