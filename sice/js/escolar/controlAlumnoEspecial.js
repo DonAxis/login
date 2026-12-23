@@ -97,6 +97,20 @@ async function guardarAlumnoEspecial(event) {
       alert('Este correo ya esta registrado.\n\nVerifica los datos.');
       return;
     }
+
+    // Mismo nombre en la carrera: casi siempre es el mismo alumno y crearía una segunda cuenta
+    const normalizar = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const carreraSnap = await db.collection('usuarios')
+      .where('rol', '==', 'alumno')
+      .where('carreraId', '==', usuarioActual.carreraId)
+      .get();
+    const mismo = carreraSnap.docs.map(d => d.data()).find(d => normalizar(d.nombre) === normalizar(nombre));
+    if (mismo && !confirm(
+      'Ya existe un alumno con ese nombre en la carrera:\n\n' +
+      mismo.nombre + '\nMatricula: ' + (mismo.matricula || 'sin matricula') + '\nGrupo: ' + (mismo.codigoGrupo || 'sin grupo') + '\n\n' +
+      'Si es la misma persona, cancela y conviertelo a especial. Otra cuenta lo haria aparecer repetido.\n\n' +
+      '¿Es una persona distinta y quieres crearla?'
+    )) return;
     
     const alumnoData = {
       nombre: nombre,
@@ -951,7 +965,9 @@ async function mostrarFormHacerEspecial() {
   const alumnosNormales = [];
   alumnosSnap.forEach(doc => {
     const d = doc.data();
-    if (!d.tipoAlumno || d.tipoAlumno !== 'especial') {
+    // También los especiales que quedaron con grupo por error, para poder quitárselo
+    const conGrupo = d.codigoGrupo && !d.codigoGrupo.endsWith('-PASANTE');
+    if (d.tipoAlumno !== 'especial' || conGrupo) {
       alumnosNormales.push({ id: doc.id, ...d });
     }
   });
@@ -1245,6 +1261,10 @@ if (typeof cargarCalificacionesMateria !== 'undefined') {
           const alumnoData = alumnoDoc.data();
 
           if (alumnoData.activo === false) continue;
+
+          // Si también vino por el grupo, dejar una sola fila (la de especial)
+          const repetido = alumnosCalifMateria.findIndex(a => a.id === inscripcion.alumnoId);
+          if (repetido !== -1) alumnosCalifMateria.splice(repetido, 1);
 
           const alumno = {
             id: inscripcion.alumnoId,

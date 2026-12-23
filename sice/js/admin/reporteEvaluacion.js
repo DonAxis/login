@@ -1,5 +1,6 @@
 // =============================================================================
-// Evaluación Docente — Reporte general (panel admin)
+// Evaluación Docente — Reporte general (panel admin y tarjeta "Evaluación Escolar" del
+// coordinador general en controlCoordinador.html: los cambios de aquí se ven en ambos)
 // =============================================================================
 // Resultados de TODA la escuela: promedio general, radar, 4 áreas, pregunta por
 // pregunta y comparación por carrera. Para informes a dirección.

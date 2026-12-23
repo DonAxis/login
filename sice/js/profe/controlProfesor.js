@@ -408,6 +408,8 @@ async function cargarAlumnosYCalificaciones() {
     
     // Cargar alumnos normales
     for (const doc of alumnosSnap.docs) {
+      if (_espSeen.has(doc.id)) continue; // está en ambos: una sola fila, la de especial
+
       const alumno = {
         id: doc.id,
         ...doc.data(),
@@ -1105,6 +1107,7 @@ async function verExtraordinarios() {
           const alumnoDoc = alumnosEspDocs[i];
           const calDoc = calDocsEsp[i];
           if (!alumnoDoc.exists || !calDoc.exists) return;
+          if (alumnosReprobados.some(a => a.id === inscripcion.alumnoId)) return; // ya salió por su grupo
           const alumno = alumnoDoc.data();
           const data = calDoc.data();
           const p = data.parciales || {};

@@ -371,6 +371,9 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
       alumnoDataMap[doc.id] = {
         nombre: a.nombre,
         matricula: a.matricula,
+        especial: a.tipoAlumno === 'especial',
+        // Especial sin grupo: solo cursa lo que tiene inscrito, no todo su semestre
+        soloInscripciones: a.tipoAlumno === 'especial' && !a.codigoGrupo,
         semestreActual: a.semestreActual || Number(a.periodo) || null,
         periodo: Number(a.periodo) || 1,
         turno: a.turno || '1',
@@ -460,7 +463,7 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
     // Detectar alumnos que completaron el último periodo de la carrera
     _egresadosPendientes = Object.entries(alumnoDataMap)
       .filter(([, a]) => a.periodo >= numeroPeriodos)
-      .map(([uid, a]) => ({ uid, nombre: a.nombre || '', matricula: a.matricula || '', semActual: a.semestreActual }));
+      .map(([uid, a]) => ({ uid, nombre: a.nombre || '', matricula: a.matricula || '', semActual: a.semestreActual, especial: a.especial }));
     _egresadosConfig = { carreraCodigo, numeroPeriodos, cicloActual: nuevoPeriodo };
 
     // Mostrar resumen
@@ -470,6 +473,7 @@ async function ejecutarCambioPeriodoCarrera(event, carreraId, periodoActual, sig
           '<div id="egresado_' + i + '" style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:white;border-radius:6px;">' +
             '<div><span style="font-weight:600;">' + a.nombre + '</span>' +
             (a.matricula ? '<span style="color:#888;font-size:0.85rem;margin-left:8px;">' + a.matricula + '</span>' : '') +
+            (a.especial ? '<span style="color:#555;font-size:0.8rem;margin-left:8px;">Especial: revisar si aún debe materias</span>' : '') +
             '</div>' +
             '<button onclick="_marcarPasanteIndividual(' + i + ',this)" style="padding:5px 12px;background:#7986cb;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;">Pasante</button>' +
           '</div>'
@@ -737,6 +741,29 @@ function _calificacionFinal(cal) {
   return { calificacion: prom, acr: prom !== null ? (cal.acreditacion || 'ORD') : null };
 }
 
+// Materia que ya estaba cerrada en el historial y el especial volvió a cursar:
+// devuelve la calificación nueva, o null si se debe conservar la que ya tiene.
+function _notaDeRecursada(mat, cal, fechaCambioMs, periodoActual) {
+  if (!cal) return null;
+  const nueva = _calificacionFinal(cal);
+  if (nueva.calificacion === null) return null;
+
+  // Guardada antes de este ciclo → es la nota vieja (el codigoGrupo se repite cada generación)
+  const f = cal.fechaActualizacion;
+  const t = f && typeof f.toMillis === 'function' ? f.toMillis() : null;
+  if (fechaCambioMs && (t === null || t < fechaCambioMs)) return null;
+
+  // Misma nota y de otro ciclo (p. ej. editada en Boleta Global) → no moverla de ciclo
+  const igual = String(nueva.calificacion) === String(mat.calificacion ?? '');
+  if (igual && (!fechaCambioMs || (cal.periodoAcademico && cal.periodoAcademico !== periodoActual))) return null;
+
+  // Nunca cambiar una aprobada por una reprobada
+  const aprobada = c => c !== null && c !== undefined && c !== 'NP' && Number(c) >= 6;
+  if (aprobada(mat.calificacion) && !aprobada(nueva.calificacion)) return null;
+
+  return nueva;
+}
+
 // Cierra las materias de inscripcionesEspeciales activas del periodo:
 //   · Actualiza historialAcademico poniendo periodoAcademico en las materias cursadas por especiales
 //   · Marca todas las inscripcionesEspeciales del periodo como activa: false
@@ -771,6 +798,11 @@ async function cerrarInscripcionesEspeciales(carreraId, periodoActual, calsDocs,
 
     const alumnoIds = Object.keys(inscPorAlumno);
 
+    // Inicio del ciclo que se cierra (config se actualiza después, en el paso 5)
+    const configDoc = await db.collection('config').doc(`periodo_${carreraId}`).get();
+    const fechaCambio = configDoc.exists ? configDoc.data().fechaCambio : null;
+    const fechaCambioMs = fechaCambio && typeof fechaCambio.toMillis === 'function' ? fechaCambio.toMillis() : null;
+
     // Leer historialAcademico de todos en paralelo
     const histSnaps = await Promise.all(
       alumnoIds.map(id => db.collection('historialAcademico').doc(id).get())
@@ -795,9 +827,14 @@ async function cerrarInscripcionesEspeciales(carreraId, periodoActual, calsDocs,
 
         const materiasActualizadas = materiasExistentes.map(mat => {
           if (!inscMateriasIds.has(mat.materiaId)) return mat;
-          if (mat.periodoAcademico) return mat; // ya cerrada — no pisar
-          cambiado = true;
           const cal = calsAlumno[mat.materiaId];
+          if (mat.periodoAcademico) {
+            const nueva = _notaDeRecursada(mat, cal, fechaCambioMs, periodoActual);
+            if (!nueva) return mat; // ya cerrada y sin nota nueva — no pisar
+            cambiado = true;
+            return Object.assign({}, mat, nueva, { periodoAcademico: periodoActual });
+          }
+          cambiado = true;
           if (cal) {
             const { calificacion, acr } = _calificacionFinal(cal);
             return Object.assign({}, mat, { calificacion, acr, periodoAcademico: periodoActual });
@@ -923,6 +960,9 @@ async function actualizarHistorialAcademico(carreraId, periodoActual, calsDocs, 
             cambiado = true;
             return Object.assign({}, mat, { calificacion, acr, periodoAcademico: periodoActual });
           }
+          // Especial que no la cursó: dejarla abierta para cuando la curse
+          // (las inscritas las cierra cerrarInscripcionesEspeciales)
+          if (info.soloInscripciones) return mat;
           // Sin calificación: cerrar el periodo y limpiar a null para evitar que
           // 0s de migración vigia (sin nota real) aparezcan en PDF tras cambio de periodo
           cambiado = true;
@@ -943,9 +983,9 @@ async function actualizarHistorialAcademico(carreraId, periodoActual, calsDocs, 
             valida:           true
           };
           // Materias del semestre que se cierra: estampar periodoAcademico y calificación
-          if (semActual === null || matData.periodo === semActual) {
+          const cal = calsAlumno[matId];
+          if ((semActual === null || matData.periodo === semActual) && (cal || !info.soloInscripciones)) {
             mat.periodoAcademico = periodoActual;
-            const cal = calsAlumno[matId];
             if (cal) {
               const { calificacion, acr } = _calificacionFinal(cal);
               mat.calificacion = calificacion;
@@ -1156,6 +1196,27 @@ async function avanzarAlumnoIndividual(alumnoId) {
     const nuevoSemestre  = semActual + 1;
     const esPasante      = nuevoPeriodo > numeroPeriodos;
 
+    // Un especial no tiene grupo: avanzarlo se lo asignaría y saldría repetido en las listas.
+    // Solo puede pasar a Pasante, y sin materias especiales activas.
+    if (alumno.tipoAlumno === 'especial') {
+      if (!esPasante) {
+        alert(
+          `${alumno.nombre} es alumno especial y no avanza de periodo con este botón.\n\n` +
+          `Si ya va a cursar con un grupo, el coordinador debe usar "Asignar a Grupo" ` +
+          `en Inscripciones Especiales. Si sigue como especial, solo hay que inscribirle sus materias.`
+        );
+        return;
+      }
+      const inscSnap = await db.collection('inscripcionesEspeciales')
+        .where('alumnoId', '==', alumnoId)
+        .where('activa', '==', true)
+        .get();
+      if (!inscSnap.empty) {
+        alert(`${alumno.nombre} todavía cursa ${inscSnap.size} materia(s) como especial.\n\nNo puede pasar a Pasante hasta que terminen.`);
+        return;
+      }
+    }
+
     const ordenStr = String(alumno.orden || '01').padStart(2, '0');
     const nuevoCodigoGrupo = esPasante
       ? `${carreraCodigo}-PASANTE`
@@ -1185,7 +1246,8 @@ async function avanzarAlumnoIndividual(alumnoId) {
 
     // Verificación de respaldo: para alumnos sin periodoActualCiclo (registros previos),
     // comprobar que el historial académico ya tiene el semestre cerrado.
-    if (!alumnoEnPeriodo) {
+    // (Al especial no se le cierra el semestre completo; ya se revisó que no tenga materias activas.)
+    if (!alumnoEnPeriodo && alumno.tipoAlumno !== 'especial') {
       const materiasHist = histDoc.exists ? (histDoc.data().materias || []) : [];
       const cicloYaCerrado = materiasHist
         .filter(m => m.periodo === periodoActual)
@@ -1401,6 +1463,7 @@ async function _marcarPasanteIndividual(idx, btn) {
   if (!_egresadosConfig) return;
   const alumno = _egresadosPendientes[idx];
   if (!alumno || alumno._marcado) return;
+  if (alumno.especial && !confirm(alumno.nombre + ' es alumno especial.\n\nSi todavía debe materias, no lo marques: ya no se le podrían inscribir.\n\n¿Marcarlo como Pasante?')) return;
   btn.disabled = true;
   btn.textContent = '...';
   try {
@@ -1430,8 +1493,9 @@ async function _marcarPasanteIndividual(idx, btn) {
 // Marca TODOS los egresados detectados como Pasantes en un batch
 async function _marcarTodosPasantes(btn) {
   if (!_egresadosConfig || !_egresadosPendientes.length) return;
-  const pendientes = _egresadosPendientes.filter(a => !a._marcado);
-  if (!pendientes.length) { alert('Todos ya fueron marcados.'); return; }
+  // Los especiales pueden deber materias: se marcan uno por uno
+  const pendientes = _egresadosPendientes.filter(a => !a._marcado && !a.especial);
+  if (!pendientes.length) { alert('No quedan alumnos por marcar en grupo. Los especiales se marcan uno por uno.'); return; }
   if (!confirm('¿Marcar ' + pendientes.length + ' alumno(s) como Pasantes?')) return;
   btn.disabled = true;
   btn.textContent = 'Marcando...';
@@ -1457,7 +1521,8 @@ async function _marcarTodosPasantes(btn) {
     if (count > 0) await batch.commit();
     btn.textContent = '✓ ' + pendientes.length + ' marcados';
     btn.style.background = '#4caf50';
-    _egresadosPendientes.forEach((_, i) => {
+    _egresadosPendientes.forEach((a, i) => {
+      if (!a._marcado) return;
       const row = document.getElementById('egresado_' + i);
       if (!row) return;
       row.style.opacity = '0.5';

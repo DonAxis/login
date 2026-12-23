@@ -2094,7 +2094,7 @@ async function cargarAlumnosParaAprobar() {
           const periodoNum = Number(a.periodo) || 1;
           const materiasDelPeriodo = hist.materias.filter(m => m.periodo === periodoNum);
           const algunaCerrada = materiasDelPeriodo.some(m => !!m.periodoAcademico);
-          if (materiasDelPeriodo.length > 0 && !algunaCerrada) {
+          if (materiasDelPeriodo.length > 0 && !algunaCerrada && a.tipoAlumno !== 'especial') {
             // Todas abiertas → está cursando este periodo; fue inscrito sin pasar por el sistema
             bloqueado = true;
             chipPeriodo = `<span style="background:#fff8e1;color:#e65100;border:1px solid #ffcc80;border-radius:12px;padding:3px 10px;font-size:0.82rem;font-weight:600;" title="Inscrito sin registro de ciclo">⚠️ ${periodoConfig || '?'}</span>`;

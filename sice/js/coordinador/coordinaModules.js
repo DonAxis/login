@@ -3276,6 +3276,9 @@ async function mostrarFormAlumno(alumnoId = null) {
         <input type="email" id="emailAlumno" required placeholder="alumno@escuela.com">
       </div>
       
+      <div id="avisoEspecialAlumno" style="display:none; background:#f5f5f5; padding:12px 15px; border-radius:8px; margin:15px 0; border-left:4px solid #9e9e9e;"></div>
+
+      <div id="bloqueGrupoAlumno">
       <h4 style="margin: 20px 0 10px 0; color: #667eea;">Informacion de Grupo</h4>
       
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
@@ -3306,6 +3309,7 @@ async function mostrarFormAlumno(alumnoId = null) {
 
       <div style="background: #e3f2fd; padding: 15px; border-radius: 8px; margin: 15px 0; border-left: 4px solid #1976d2; text-align: center;" id="previewGrupoCoord">
         <em style="color: #999;">Selecciona periodo y turno para ver el codigo de grupo</em>
+      </div>
       </div>
 
       <div class="form-grupo" id="divActivoAlumno">
@@ -3390,6 +3394,18 @@ async function cargarDatosAlumno(alumnoId) {
             document.getElementById('matriculaAlumno').value = alumno.matricula || '';
             document.getElementById('emailAlumno').value = alumno.email;
 
+            // Especial: solo datos personales. Asignarle grupo aquí lo dejaría como normal y especial a la vez.
+            if (alumno.tipoAlumno === 'especial') {
+                document.getElementById('bloqueGrupoAlumno').style.display = 'none';
+                document.getElementById('periodoAlumno').required = false;
+                document.getElementById('activoAlumno').checked = alumno.activo !== false;
+                const aviso = document.getElementById('avisoEspecialAlumno');
+                aviso.innerHTML = '<strong>Alumno especial.</strong> Aquí solo se cambian sus datos. ' +
+                    'Para pasarlo a un grupo usa "Asignar a Grupo" en Inscripciones Especiales.';
+                aviso.style.display = 'block';
+                return;
+            }
+
             if (alumno.graduado === true) {
                 document.getElementById('periodoAlumno').value = 'graduado';
             } else {
@@ -3422,11 +3438,23 @@ async function guardarAlumno(event, alumnoId) {
     const orden = document.getElementById('ordenAlumno').value || '01';
     const activo = esGraduado ? false : document.getElementById('activoAlumno').checked;
 
-    if (!periodoVal) {
+    // Se lee de Firestore y no del formulario: pudo volverse especial con el formulario abierto
+    let esEspecial = false;
+    if (alumnoId) {
+        try {
+            const actual = await db.collection('usuarios').doc(alumnoId).get();
+            esEspecial = actual.exists && actual.data().tipoAlumno === 'especial';
+        } catch (error) {
+            alert('No se pudo verificar al alumno. No se guardó nada.\n\n' + error.message);
+            return;
+        }
+    }
+
+    if (!esEspecial && !periodoVal) {
         alert('Debes seleccionar un periodo');
         return;
     }
-    if (!esGraduado && !turno) {
+    if (!esEspecial && !esGraduado && !turno) {
         alert('Debes seleccionar turno');
         return;
     }
@@ -3440,7 +3468,13 @@ async function guardarAlumno(event, alumnoId) {
     const ordenFormateado = orden.toString().padStart(2, '0');
     const codigoGrupo = esGraduado ? null : `${carreraActualData.codigo}-${turno}${periodo}${ordenFormateado}`;
 
-    const userData = {
+    // Al especial no se le toca grupo, periodo ni turno
+    const userData = esEspecial ? {
+        nombre: nombre,
+        matricula: matricula,
+        email: email.toLowerCase(),
+        activo: document.getElementById('activoAlumno').checked
+    } : {
         nombre: nombre,
         matricula: matricula,
         email: email.toLowerCase(),

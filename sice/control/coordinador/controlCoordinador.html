@@ -309,6 +309,12 @@
  <p>Resultados anónimos de la evaluación a profesores</p>
  </div>
 
+ <!-- Solo coordinador general y Mateo (ver EVD_VEN_ESCOLAR en evaluacionDocente.js) -->
+ <div class="menu-card" id="menuEvaluacionEscolar" onclick="abrirReporteEvaluacion()" style="display:none; border-color:#6A2135;">
+ <h3 style="color:#6A2135;">Evaluación Escolar</h3>
+ <p>Resultados de toda la escuela, comparación de carreras y ranking</p>
+ </div>
+
  <div class="menu-card" id="menuTiac" onclick="mostrarSeccion('tiac')" style="display:none; border-color:#7b1fa2;">
   <h3 style="color:#7b1fa2;">Transferencia TIAC</h3>
   <p>Auditoría y transferencia de alumnos a carrera técnica</p>
@@ -1162,13 +1168,15 @@
   <script src="../../js/coordinador/coordinaCore.js"></script>
   <script src="../../js/coordinador/coordinaUtils.js"></script>
   <script src="../../js/coordinador/limiteCambios.js?v=12"></script>
-  <script src="../../js/coordinador/coordinaModules.js?v=9"></script>
+  <script src="../../js/coordinador/coordinaModules.js?v=10"></script>
   <script src="../../js/coordinador/coordinadorN.js"></script>
   <script src="../../../evaluacion/preguntas.js?v=7"></script>
-  <script src="../../js/coordinador/evaluacionDocente.js?v=7"></script>
+  <script src="../../js/coordinador/evaluacionDocente.js?v=8"></script>
+  <script src="../../../evaluacion/resultados.js?v=3"></script>
+  <script src="../../js/admin/reporteEvaluacion.js?v=3"></script>
   
-  <script src="../../js/escolar/controlAlumnoEspecial.js?v=2"></script>  
-  <script src="../../js/escolar/cambioPeriodo.js?v=5"></script>
+  <script src="../../js/escolar/controlAlumnoEspecial.js?v=3"></script>  
+  <script src="../../js/escolar/cambioPeriodo.js?v=6"></script>
   <script src="../../js/escolar/boletaGlobal.js?v=5"></script>
   <script src="../../js/escolar/registroMasivoAlumno.js"></script>
   <script src="../../js/escolar/registroMasivoMaterias.js"></script>

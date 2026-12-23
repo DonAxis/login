@@ -18,6 +18,21 @@
 // poner un mínimo (>1), reaparece solo el aviso de anonimato.
 const EVD_MIN_ALUMNOS = 1;
 
+// Tarjeta "Evaluación Escolar": el mismo reporte general del admin (js/admin/reporteEvaluacion.js).
+// Solo la ven estas cuentas. Es un control de pantalla: las reglas de Firestore ya dejan leer
+// evaluacionesDocentes a cualquier coordinador autorizado.
+const EVD_VEN_ESCOLAR = {
+  correos: ['josue.munoz@ilb.edu.mx'],        // Josué Muñoz, coordinador general
+  uids:    ['NWrh5xzGp0PYzk9dn8qgl7V1aEs1']   // Mateo
+};
+firebase.auth().onAuthStateChanged(user => {
+  const tarjeta = document.getElementById('menuEvaluacionEscolar');
+  if (!tarjeta) return;
+  const correo = ((user && user.email) || '').trim().toLowerCase();
+  const puede = !!user && (EVD_VEN_ESCOLAR.correos.includes(correo) || EVD_VEN_ESCOLAR.uids.includes(user.uid));
+  tarjeta.style.display = puede ? '' : 'none';
+});
+
 let _evdCache = { carreraId: null, ciclo: null, docs: [], otrasVersiones: 0 };
 let _evdCiclo = null;
 

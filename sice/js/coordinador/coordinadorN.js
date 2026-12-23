@@ -313,6 +313,18 @@ async function ejecutarTransferenciaTiac(uid, btnEl) {
     return;
   }
 
+  // La transferencia asigna grupo: un especial quedaría como normal y especial a la vez
+  try {
+    const actual = await db.collection('usuarios').doc(uid).get();
+    if (actual.exists && actual.data().tipoAlumno === 'especial') {
+      alert(`${alumno.nombre} es alumno especial.\n\nPrimero pásalo a un grupo con "Asignar a Grupo" en Inscripciones Especiales y después transfiérelo.`);
+      return;
+    }
+  } catch (e) {
+    alert('No se pudo verificar al alumno. No se cambió nada.\n\n' + e.message);
+    return;
+  }
+
   const codigoGrupoNuevo = grupoData.codigoGrupo;
   const turnoNuevo       = grupoData.turno;
 
