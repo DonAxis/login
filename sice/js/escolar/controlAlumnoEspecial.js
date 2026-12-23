@@ -991,7 +991,7 @@ async function mostrarFormHacerEspecial() {
     <div style="background: #fff3cd; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #ff9800;">
       <strong>Convertir Alumno Normal a Especial</strong>
       <p style="margin: 10px 0 0 0; font-size: 0.9rem;">
-        El alumno dejara de pertenecer a su grupo fijo. Se crearan inscripciones especiales para sus materias activas del periodo actual.
+        El alumno dejara de pertenecer a su grupo. Sus materias NO se inscriben solas: despues hay que agregarle las que le falten.
       </p>
     </div>
 
@@ -1008,7 +1008,8 @@ async function mostrarFormHacerEspecial() {
         <strong>Que sucedera:</strong>
         <ul style="margin: 10px 0 0 20px; font-size: 0.9rem;">
           <li>El alumno dejara de pertenecer a su grupo actual</li>
-          <li>Se crearan inscripciones especiales para sus materias activas del periodo</li>
+          <li>Las materias especiales que ya tenga inscritas se CONSERVAN</li>
+          <li>Las materias que cursaba solo por su grupo se deben inscribir a mano con "+ Agregar Materia"</li>
           <li>No aparecera en la lista normal del grupo, pero si en esta seccion</li>
           <li>Sus calificaciones existentes se CONSERVAN</li>
           <li>Podra ser inscrito a nuevas materias desde aqui</li>
@@ -1018,7 +1019,7 @@ async function mostrarFormHacerEspecial() {
       <div style="background: #ffebee; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #f44336;">
         <strong>Advertencia:</strong>
         <p style="margin: 5px 0 0 0; font-size: 0.9rem; color: #c62828;">
-          Esta accion NO se puede deshacer facilmente. Usa "Regularizar" para revertirla.
+          Esta accion NO se puede deshacer facilmente. Para revertirla usa "Asignar a Grupo".
         </p>
       </div>
 
@@ -1065,7 +1066,7 @@ async function ejecutarHacerEspecial(event) {
     'CONFIRMAR CONVERSION A ESPECIAL\n\n' +
     'Alumno: ' + alumnoNombre + '\n' +
     'Grupo actual: ' + (codigoGrupoAnterior || 'Sin grupo') + '\n\n' +
-    'El alumno dejara su grupo y se crearan inscripciones especiales para sus materias activas.\n\n' +
+    'El alumno dejara su grupo. Sus materias NO se inscriben solas: agrega despues las que le falten.\n\n' +
     'Continuar?'
   )) return;
 
@@ -1086,7 +1087,7 @@ async function ejecutarHacerEspecial(event) {
       'Alumno: ' + alumnoNombre + '\n' +
       'Grupo anterior: ' + (codigoGrupoAnterior || 'Sin grupo') + '\n\n' +
       'El alumno ahora aparece en la seccion de Inscripciones Especiales.\n' +
-      'Inscribelo manualmente en las materias que debe cursar.'
+      'Revisa sus materias e inscribe a mano las que le falten.'
     );
 
     cerrarModal();
