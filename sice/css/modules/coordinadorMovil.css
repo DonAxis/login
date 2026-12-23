@@ -1,0 +1,91 @@
+/* =============================================================================
+   Panel del coordinador en celular (controlCoordinador.html)
+   Todo va dentro de @media: en computadora no cambia nada.
+   Los !important son porque el HTML y los JS traen estilos inline.
+   ============================================================================= */
+@media (max-width: 768px) {
+  body { padding: 10px; }
+
+  /* Pestañas Coordinador / Profesor / Academia */
+  #tabCoordinador, #tabProfesor, #tabAcademia {
+    padding: 12px 6px !important;
+    font-size: 0.92rem !important;
+  }
+
+  /* Encabezado: carrera arriba, datos del usuario abajo */
+  #headerCoordinador {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 12px;
+    padding: 14px !important;
+  }
+  #headerCoordinador > div {
+    flex: none !important;
+    min-width: 0;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  #headerCoordinador h1 { font-size: 1.2rem !important; text-align: left; }
+  #headerCoordinador p:has(#carreraUsuario) { display: none; } /* ya está arriba en grande */
+  /* Dentro de una sección solo queda la carrera; nombre y Cerrar Sesión están en el menú */
+  body:has(.seccion-contenido.active) #headerCoordinador > div:last-child { display: none; }
+  #selectorCarreras { width: 100%; flex-wrap: wrap; }
+  #selectCarrera { flex: 1; min-width: 0 !important; max-width: 100%; }
+
+  /* Menú en dos columnas */
+  .menu-principal { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .menu-card { padding: 14px 8px; }
+  .menu-card h3 { font-size: 1rem; margin-bottom: 4px; overflow-wrap: anywhere; }
+  .menu-card p { font-size: 0.78rem; }
+
+  /* Secciones */
+  .seccion-contenido { padding: 14px; }
+  .seccion-header { flex-wrap: wrap; gap: 10px; }
+  .seccion-header h2 { font-size: 1.25rem; }
+
+  /* Listas: datos arriba, botones abajo */
+  .item { flex-direction: column; align-items: stretch; gap: 10px; }
+  .item:hover { transform: none; }
+  .item-info { min-width: 0; overflow-wrap: anywhere; }
+  .item-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+  .item-acciones button { flex: 1 1 auto; margin: 0; min-height: 42px; }
+
+  /* 16px evita que el iPhone haga zoom al escribir */
+  .seccion-contenido input, .seccion-contenido select, .seccion-contenido textarea,
+  #contenidoModal input, #contenidoModal select, #contenidoModal textarea {
+    max-width: 100%;
+    font-size: 16px !important;
+  }
+
+  /* Ventanas emergentes */
+  .modal-contenido { width: auto; margin: 16px 10px; padding: 16px; box-sizing: border-box; }
+  .modal-contenido h2 { padding-right: 34px; font-size: 1.3rem; }
+  #contenidoModal { overflow-wrap: break-word; }
+  #contenidoModal * { min-width: 0; }
+  #contenidoModal select { min-height: 44px; }
+  #contenidoModal button { min-height: 42px; }
+  #contenidoModal .form-botones button { min-height: 46px; font-size: 1rem; }
+  #contenidoModal [style*="grid-template-columns"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+
+  /* Captura de calificaciones: título arriba, botones debajo a todo lo ancho */
+  #seccionCalificaciones div:has(> div > #tituloMateriaCalif) {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 12px;
+  }
+
+  /* El nombre se queda fijo al deslizar la tabla */
+  #tablaCalificacionesCoord table { overflow: visible; } /* con el hidden de Personas.css no se fija */
+  #tablaCalificacionesCoord th:first-child,
+  #tablaCalificacionesCoord td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 120px;
+    min-width: 120px;
+    font-size: 0.78rem;
+    background: #fff;
+    box-shadow: 2px 0 4px rgba(0, 0, 0, 0.12);
+  }
+  #tablaCalificacionesCoord th:first-child { background: #667eea; }
+}
