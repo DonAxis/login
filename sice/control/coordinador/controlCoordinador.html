@@ -703,9 +703,9 @@
        <label style="font-weight: 600; font-size: 0.82rem; color: #555; display: block; margin-bottom: 5px;">Estado</label>
        <div style="display: flex; gap: 6px;">
          <button id="btnEstadoTodos"    onclick="setFiltroEstado('todos')"    class="filtro-btn filtro-btn-activo">Todos</button>
-         <button id="btnEstadoActivo"   onclick="setFiltroEstado('activo')"   class="filtro-btn">Activo</button>
-         <button id="btnEstadoInactivo" onclick="setFiltroEstado('inactivo')" class="filtro-btn">Inactivo</button>
-         <button id="btnEstadoGraduado" onclick="setFiltroEstado('graduado')" class="filtro-btn">Graduado</button>
+         <button id="btnEstadoActivo"   onclick="setFiltroEstado('activo')"   class="filtro-btn">Activos</button>
+         <button id="btnEstadoInactivo" onclick="setFiltroEstado('inactivo')" class="filtro-btn">Inactivos</button>
+         <button id="btnEstadoGraduado" onclick="setFiltroEstado('graduado')" class="filtro-btn">Egresados</button>
        </div>
      </div>
    </div>
@@ -757,9 +757,34 @@
      border-color: #43a047 !important;
      color: white !important;
    }
+   .seccion-alumnos {
+     margin-bottom: 14px;
+   }
+   .seccion-alumnos > summary {
+     padding: 12px 16px;
+     background: white;
+     border: 1px solid #e0e0e0;
+     border-left: 6px solid var(--color-seccion);
+     border-radius: 8px;
+     color: var(--color-seccion);
+     font-size: 1.05rem;
+     font-weight: 700;
+     cursor: pointer;
+   }
+   .seccion-alumnos > summary span {
+     margin-left: 6px;
+     padding: 2px 10px;
+     border-radius: 12px;
+     background: var(--color-seccion);
+     color: white;
+     font-size: 0.82rem;
+   }
+   .seccion-alumnos[open] > summary {
+     margin-bottom: 10px;
+   }
  </style>
  
- <div id="listaAlumnos" class="lista-items"></div>
+ <div id="listaAlumnos"></div>
  </div>
 
  <!-- SECCION: ASIGNAR PROFESORES -->
@@ -1137,7 +1162,7 @@
   <script src="../../js/coordinador/coordinaCore.js"></script>
   <script src="../../js/coordinador/coordinaUtils.js"></script>
   <script src="../../js/coordinador/limiteCambios.js?v=12"></script>
-  <script src="../../js/coordinador/coordinaModules.js?v=8"></script>
+  <script src="../../js/coordinador/coordinaModules.js?v=9"></script>
   <script src="../../js/coordinador/coordinadorN.js"></script>
   <script src="../../../evaluacion/preguntas.js?v=7"></script>
   <script src="../../js/coordinador/evaluacionDocente.js?v=7"></script>

@@ -3002,6 +3002,20 @@ let _filtroEstado = 'todos';
 let _filtroGrupo  = 'todos';
 let _filtroTipo   = 'todos';
 
+// Secciones de la lista. Egresado = graduado o pasante (igual que la pestaña Egresados de
+// Control Escolar); los pasantes siguen con activo:true, por eso se revisan primero.
+const SECCIONES_ALUMNOS = [
+    { clave: 'activo',   titulo: 'Activos',   color: '#2e7d32' },
+    { clave: 'inactivo', titulo: 'Inactivos', color: '#c62828' },
+    { clave: 'graduado', titulo: 'Egresados', color: '#7b1fa2' }
+];
+const _seccionAlumnosAbierta = { activo: true, inactivo: false, graduado: false };
+
+function _categoriaAlumno(a) {
+    if (a.graduado || a.pasante) return 'graduado';
+    return a.activo ? 'activo' : 'inactivo';
+}
+
 function setFiltroEstado(val) {
     _filtroEstado = val;
     document.querySelectorAll('#btnEstadoTodos,#btnEstadoActivo,#btnEstadoInactivo,#btnEstadoGraduado')
@@ -3040,9 +3054,7 @@ function aplicarFiltrosAlumnos() {
         const a = item.data;
 
         // Filtro estado
-        if (_filtroEstado === 'activo'    && (!a.activo || a.graduado))  return false;
-        if (_filtroEstado === 'inactivo'  && (a.activo  || a.graduado))  return false;
-        if (_filtroEstado === 'graduado'  && !a.graduado)                 return false;
+        if (_filtroEstado !== 'todos' && _categoriaAlumno(a) !== _filtroEstado) return false;
 
         // Filtro grupo (últimos 4 dígitos del codigoGrupo)
         if (_filtroGrupo !== 'todos') {
@@ -3081,10 +3093,13 @@ function aplicarFiltrosAlumnos() {
         return;
     }
 
-    let html = '';
+    const htmlSeccion = { activo: '', inactivo: '', graduado: '' };
+    const conteo      = { activo: 0,  inactivo: 0,  graduado: 0 };
     lista.forEach(item => {
         const alumno = item.data;
         const id = item.id;
+        const categoria = _categoriaAlumno(alumno);
+        conteo[categoria]++;
         const _verUrl = '../../../index.html?m=' + encodeURIComponent(alumno.matricula || '') + '&e=' + encodeURIComponent(alumno.email || '');
 
         // Nombre del grupo
@@ -3106,6 +3121,8 @@ function aplicarFiltrosAlumnos() {
         let badgeEstado = '';
         if (alumno.graduado) {
             badgeEstado = '<span style="background:#7b1fa2;color:white;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;">Graduado</span>';
+        } else if (alumno.pasante) {
+            badgeEstado = '<span style="background:#f3e5f5;color:#7b1fa2;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;">Pasante</span>';
         } else if (alumno.activo) {
             badgeEstado = '<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;">Activo</span>';
         } else {
@@ -3117,7 +3134,7 @@ function aplicarFiltrosAlumnos() {
             ? '<span style="background:#e3f2fd;color:#1565c0;padding:2px 8px;border-radius:10px;font-size:0.75rem;font-weight:700;margin-left:6px;">Especial</span>'
             : '';
 
-        html += `
+        htmlSeccion[categoria] += `
             <div class="item">
                 <div class="item-info">
                     <h4>${alumno.nombre} ${badgeTipo}</h4>
@@ -3137,7 +3154,15 @@ function aplicarFiltrosAlumnos() {
         `;
     });
 
-    container.innerHTML = html;
+    // Al buscar, al elegir un estado o si solo hay una sección con alumnos, se muestra abierta
+    const conAlumnos = SECCIONES_ALUMNOS.filter(s => conteo[s.clave] > 0);
+    const abrirTodas = busqueda !== '' || _filtroEstado !== 'todos' || conAlumnos.length === 1;
+
+    container.innerHTML = conAlumnos.map(s => `
+        <details class="seccion-alumnos" style="--color-seccion:${s.color};" ${abrirTodas || _seccionAlumnosAbierta[s.clave] ? 'open' : ''}>
+            <summary onclick="_seccionAlumnosAbierta['${s.clave}'] = !this.parentNode.open">${s.titulo} <span>${conteo[s.clave]}</span></summary>
+            <div class="lista-items">${htmlSeccion[s.clave]}</div>
+        </details>`).join('');
 }
 
 async function cargarAlumnos() {
