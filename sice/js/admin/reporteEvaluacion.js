@@ -368,11 +368,12 @@ function imprimirReporteEvaluacion() {
   v.print(); // todo va dentro de la página (sin imágenes externas), se puede imprimir de inmediato
 }
 
-// ── Ventana a pantalla completa ──
+// ── Dónde se pinta ──
+// Si la página ya trae #repEvalCuerpo (sección "Evaluación Escolar" del coordinador) se pinta
+// ahí mismo; si no (admin), se crea la ventana modal.
 function _repEvalCaja(html) {
-  let fondo = document.getElementById('repEvalFondo');
-  if (!fondo) {
-    fondo = document.createElement('div');
+  if (!document.getElementById('repEvalCuerpo')) {
+    const fondo = document.createElement('div');
     fondo.id = 'repEvalFondo';
     fondo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99998;overflow:auto;padding:20px 12px';
     fondo.innerHTML = `<div style="background:#f5f5f5;max-width:1000px;margin:0 auto;border-radius:12px;padding:18px;font-family:sans-serif;position:relative">

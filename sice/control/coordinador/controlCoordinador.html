@@ -311,7 +311,7 @@
  </div>
 
  <!-- Solo coordinador general y Mateo (ver EVD_VEN_ESCOLAR en evaluacionDocente.js) -->
- <div class="menu-card" id="menuEvaluacionEscolar" onclick="abrirReporteEvaluacion()" style="display:none; border-color:#6A2135;">
+ <div class="menu-card" id="menuEvaluacionEscolar" onclick="mostrarSeccion('evaluacionEscolar'); abrirReporteEvaluacion()" style="display:none; border-color:#6A2135;">
  <h3 style="color:#6A2135;">Evaluación Escolar</h3>
  <p>Resultados de toda la escuela, comparación de carreras y ranking</p>
  </div>
@@ -1095,6 +1095,15 @@
  <div id="evdContenido"></div>
 </div>
 
+<!-- SECCION: EVALUACIÓN ESCOLAR (mismo reporte del admin; lo pinta js/admin/reporteEvaluacion.js) -->
+<div id="seccionEvaluacionEscolar" class="seccion-contenido">
+ <div class="seccion-header">
+  <h2>Evaluación Escolar</h2>
+  <button onclick="volverMenu()" class="btn-volver">← Volver al Menu</button>
+ </div>
+ <div id="repEvalCuerpo"></div>
+</div>
+
 <div id="seccionBoletaGlobal" class="seccion-contenido">
  <div class="seccion-header">
   <h2>Boleta Global</h2>
@@ -1174,7 +1183,7 @@
   <script src="../../../evaluacion/preguntas.js?v=7"></script>
   <script src="../../js/coordinador/evaluacionDocente.js?v=10"></script>
   <script src="../../../evaluacion/resultados.js?v=3"></script>
-  <script src="../../js/admin/reporteEvaluacion.js?v=3"></script>
+  <script src="../../js/admin/reporteEvaluacion.js?v=4"></script>
   
   <script src="../../js/escolar/controlAlumnoEspecial.js?v=4"></script>  
   <script src="../../js/escolar/cambioPeriodo.js?v=6"></script>
