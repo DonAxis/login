@@ -89,7 +89,7 @@ async function calcularTopProfesores() {
         <tr style="color:#6A2135;text-align:left"><th>Medalla</th><th>Profesor</th><th style="text-align:center">Alumnos</th><th style="text-align:center">General</th></tr>
         ${top.map((p, i) => `<tr>
           <td>${medInsignia({ clave: _topLista.clave, lugar: i + 1 })}</td>
-          <td><b style="font-size:16px">${i + 1}. ${evrEsc(p.nombre)}</b><br><small style="color:#888">${evrEsc(p.carreras)}</small></td>
+          <td><b style="font-size:18px">${i + 1}. ${evrEsc(p.nombre)}</b><br><small style="color:#888">${evrEsc(p.carreras)}</small></td>
           <td style="text-align:center">${p.alumnos}</td>
           <td style="text-align:center"><span class="evr-pill" style="background:${evrColor(p.general)};font-size:.9rem;padding:3px 10px">${p.general.toFixed(2)}</span></td>
         </tr>`).join('')}

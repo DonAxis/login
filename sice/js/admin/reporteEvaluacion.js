@@ -330,7 +330,7 @@ function _repEvalRanking(selector, titulo, docs, nPreg) {
   const dims = INSTRUMENTO.dimensiones.map(d => d.nombre);
   const filas = lista.map((p, i) => `<tr>
       <td style="text-align:center;font-weight:700;color:#6A2135">${i + 1}</td>
-      <td><b style="font-size:16px">${evrEsc(p.nombre)}</b>${_repEvalFiltro ? '' : `<br><small style="color:#888">${evrEsc(p.carreras)}</small>`}</td>
+      <td><b style="font-size:18px">${evrEsc(p.nombre)}</b>${_repEvalFiltro ? '' : `<br><small style="color:#888">${evrEsc(p.carreras)}</small>`}</td>
       <td style="text-align:center">${p.alumnos}</td>
       <td style="text-align:center">${p.evaluaciones}</td>
       <td style="text-align:center">${p.materias}</td>
@@ -379,12 +379,44 @@ function imprimirReporteEvaluacion() {
 // ── Dónde se pinta ──
 // Si la página ya trae #repEvalCuerpo (sección "Evaluación Escolar" del coordinador) se pinta
 // ahí mismo; si no (admin), se crea la ventana modal.
+// Letra más grande que en las demás vistas de resultados (pedido 2026-12-23). Solo en pantalla:
+// al imprimir no existe #repEvalCuerpo y se conservan los tamaños normales, para no gastar hojas.
+const REP_EVAL_LETRA = `
+  #repEvalCuerpo { font-size:17px; }
+  #repEvalCuerpo h2 { font-size:1.9rem; }
+  #repEvalCuerpo h3 { font-size:1.5rem; }
+  #repEvalCuerpo h4 { font-size:1.25rem; }
+  #repEvalCuerpo .evr-nota { font-size:1.05rem; color:#666; }
+  #repEvalCuerpo .evr-btn { font-size:1.08rem; }
+  #repEvalCuerpo .evr-dim span { font-size:1.08rem; }
+  #repEvalCuerpo .evr-dim b { font-size:1.8rem; }
+  #repEvalCuerpo .evr-fila { font-size:1.08rem; margin:9px 0; }
+  #repEvalCuerpo .rep-tabla { font-size:1.08rem !important; }
+  #repEvalCuerpo .rep-tabla th { font-size:.95rem; text-transform:none; letter-spacing:0; }
+  #repEvalCuerpo .rep-tabla th, #repEvalCuerpo .rep-tabla td { padding:11px 6px; }
+  #repEvalCuerpo .rep-tabla small { font-size:.95rem; }
+  #repEvalCuerpo .rep-tabla .evr-pill { font-size:1.1rem !important; }
+  #repEvalCuerpo label, #repEvalCuerpo select, #repEvalCuerpo input, #repEvalCuerpo details,
+  #repEvalRadar button, #repEvalRadar div, #repEvalRadar small, #repEvalRadar p { font-size:1.05rem !important; }
+  #repEvalCuerpo .evr-radar { max-width:720px; }
+  @media (max-width:600px) {
+    #repEvalCuerpo h2 { font-size:1.5rem; }
+    #repEvalCuerpo h3 { font-size:1.3rem; }
+    #repEvalCuerpo .evr-fila { grid-template-columns:minmax(0,1fr) 56px 34px !important; }
+  }`;
+
 function _repEvalCaja(html) {
+  if (!document.getElementById('repEvalLetra')) {
+    const st = document.createElement('style');
+    st.id = 'repEvalLetra';
+    st.textContent = REP_EVAL_LETRA;
+    document.head.appendChild(st);
+  }
   if (!document.getElementById('repEvalCuerpo')) {
     const fondo = document.createElement('div');
     fondo.id = 'repEvalFondo';
     fondo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99998;overflow:auto;padding:20px 12px';
-    fondo.innerHTML = `<div style="background:#f5f5f5;max-width:1000px;margin:0 auto;border-radius:12px;padding:18px;font-family:sans-serif;position:relative">
+    fondo.innerHTML = `<div style="background:#f5f5f5;max-width:1180px;margin:0 auto;border-radius:12px;padding:18px;font-family:sans-serif;position:relative">
       <button onclick="document.getElementById('repEvalFondo').remove()" title="Cerrar"
         style="position:absolute;top:10px;right:12px;border:none;background:none;font-size:1.6rem;cursor:pointer;color:#666">×</button>
       <div id="repEvalCuerpo"></div></div>`;
