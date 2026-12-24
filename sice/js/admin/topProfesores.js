@@ -7,57 +7,37 @@
 // llegaran después de "Hasta" (ver _topCiclosCompletos). Mismo cálculo del ranking, toda la escuela,
 // mínimo REP_EVAL_MIN_RANKING alumnos. Cada premiación se suma a las anteriores; volver a
 // publicar las mismas fechas reemplaza solo esa. Guarda en config/topProfesores
-// (formato en /evaluacion/medallas.js). Necesita reporteEvaluacion.js y medallas.js.
+// (formato en /evaluacion/medallas.js). El cálculo y la publicación automática están en
+// topAutomatico.js. Necesita además reporteEvaluacion.js y medallas.js.
 // =============================================================================
 
-const TOP_LUGARES = 10;
 let _topRango = null;   // { desde: 'YYYY-MM', hasta: 'YYYY-MM' }
 let _topLista = null;   // resultado en pantalla: { clave, lugares: [...] }
 
-const _topMes = (mes, suma) => {
-  const [a, m] = mes.split('-').map(Number);
-  const d = new Date(a, m - 1 + suma, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
 const _topMesValido = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
-
-// Deja solo los ciclos cuya primera evaluación cae entre desde y hasta, con todas sus evaluaciones
-function _topCiclosCompletos(docs, desde, hasta) {
-  const ciclos = new Map();
-  docs.forEach(d => {
-    const k = `${d.carreraId}|${d.ciclo}`;
-    if (!ciclos.has(k)) ciclos.set(k, { carreraId: d.carreraId, ciclo: String(d.ciclo), inicio: d.fecha, docs: [] });
-    const c = ciclos.get(k);
-    if (d.fecha < c.inicio) c.inicio = d.fecha;
-    c.docs.push(d);
-  });
-  return [...ciclos.values()].filter(c => c.inicio.slice(0, 7) >= desde && c.inicio.slice(0, 7) <= hasta);
-}
 
 async function abrirTopProfesores() {
   evrEstilos();
   _repEvalCaja('<p style="text-align:center;color:#888">Cargando medallas…</p>');
-  const datos = await medCargar(true);
+  let datos = await medCargar(true);
+  if (await topPublicarPendiente(datos)) datos = await medCargar(true);
   if (!_topRango) {
-    const hoy = new Date();
-    const hasta = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
-    // Sigue donde terminó la última premiación; si no hay, los últimos 6 meses
-    const ultima = Object.keys(datos.premiaciones || {}).map(k => k.split('_')[1]).sort().pop();
-    const sigue = ultima ? _topMes(ultima, 1) : _topMes(hasta, -6);
-    _topRango = { desde: sigue <= hasta ? sigue : hasta, hasta };
+    const [desde, hasta] = topClaveSiguiente().split('_');   // las mismas fechas que usará la automática
+    _topRango = { desde, hasta };
   }
   _topPintar(datos);
 }
 
 function _topPintar(datos) {
-  const publicadas = Object.entries(datos.premiaciones || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const publicadas = Object.entries(datos.premiaciones || {}).filter(([, p]) => (p.lugares || []).length).sort((a, b) => b[0].localeCompare(a[0]));
   _topLista = null;
   _repEvalCaja(`
     <div style="text-align:center;margin-bottom:14px"><button class="evr-btn" onclick="abrirReporteEvaluacion()">‹ Volver al reporte</button></div>
     <h2 style="color:#6A2135;margin:0 0 2px">Medallas Top 10</h2>
     <p class="evr-nota">Participan todas las carreras; mínimo ${REP_EVAL_MIN_RANKING} alumnos por profesor.
       Cada ciclo cuenta completo en las fechas en que empezó a evaluarse: no se parte ni se repite en la siguiente.
-      Al publicar, los coordinadores ven la medalla junto al nombre del profesor (sin la lista ni las calificaciones).</p>
+      Al publicar, los coordinadores ven la medalla junto al nombre del profesor (sin la lista ni las calificaciones).<br>
+      <b>Se publican solas:</b> enero–junio desde el 1 de agosto y julio–diciembre desde el 1 de febrero. Aquí solo entras si quieres adelantar, revisar o quitar una.</p>
     <div class="evr-caja">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;justify-content:center">
         <label>Desde<br><input type="month" id="topDesde" value="${_topRango.desde}" style="padding:8px;border:1px solid #ccc;border-radius:6px"></label>
@@ -71,7 +51,7 @@ function _topPintar(datos) {
       ${publicadas.length ? publicadas.map(([k, p]) => `
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #eee">
           <b style="flex:1;min-width:130px">${evrEsc(medFechas(k))}</b>
-          <small style="color:#888">${(p.lugares || []).length} profesores · publicada el ${evrEsc(p.publicado || '')}</small>
+          <small style="color:#888">${(p.lugares || []).length} profesores · ${p.final ? 'automática' : 'publicada'} el ${evrEsc(p.publicado || '')}</small>
           <button class="evr-btn" onclick="verTopPublicado('${evrEsc(k)}', this)">Ver</button>
           <button class="evr-btn" onclick="quitarTopProfesores('${evrEsc(k)}')">Quitar</button>
           <div style="flex-basis:100%" data-top="${evrEsc(k)}"></div>
@@ -90,19 +70,10 @@ async function calcularTopProfesores() {
   _topRango = { desde, hasta };
   cont.innerHTML = '<p style="text-align:center;color:#888">Calculando…</p>';
   try {
-    await _repEvalCargarCarreras();
-    const nPreg = INSTRUMENTO.dimensiones.reduce((s, d) => s + d.preguntas.length, 0);
-    // 6 meses extra a cada lado para ver los ciclos enteros
-    const snap = await db.collection('evaluacionesDocentes')
-      .where('fecha', '>=', `${_topMes(desde, -6)}-01`).where('fecha', '<=', `${_topMes(hasta, 6)}-31`).get();
-    const validos = snap.docs.map(d => d.data()).filter(d => d.profesorId && d.version === INSTRUMENTO.version &&
-      Array.isArray(d.respuestas) && d.respuestas.length === nPreg);
-    const ciclos = _topCiclosCompletos(validos, desde, hasta);
-    const docs = ciclos.flatMap(c => c.docs);
+    const { ciclos, orden } = await topCalcular(desde, hasta);
     const carrera = id => _repEvalCarreras[id] || { nombre: id, ciclo: '' };
     const abiertos = ciclos.filter(c => carrera(c.carreraId).ciclo === c.ciclo);
     const nombresCiclos = l => l.map(c => `${evrEsc(carrera(c.carreraId).nombre)} (${evrEsc(c.ciclo)})`).sort().join(', ');
-    const orden = _repEvalPorProfesor(docs, nPreg).filter(p => p.alumnos >= REP_EVAL_MIN_RANKING && p.general != null);
     const top = orden.slice(0, TOP_LUGARES);
     if (!top.length) {
       cont.innerHTML = '<p style="text-align:center;color:#888">No hay profesores con evaluaciones suficientes en esas fechas.</p>';
@@ -127,7 +98,7 @@ async function calcularTopProfesores() {
         ${empates.map(p => evrEsc(p.nombre)).join(', ')}. Se ordenó por nombre.</p>` : ''}
       <details style="margin-top:10px;font-size:.88rem;color:#555"><summary style="cursor:pointer">Ciclos que cuentan (${ciclos.length})</summary>${nombresCiclos(ciclos)}</details>
       ${abiertos.length ? `<p class="evr-nota"><b>${abiertos.length === 1 ? '1 ciclo sigue en curso' : `${abiertos.length} ciclos siguen en curso`}</b> y todavía puede recibir evaluaciones:
-        ${nombresCiclos(abiertos)}. Si publicas ahora, vuelve a publicar estas mismas fechas cuando cierren para incluirlas.</p>` : ''}
+        ${nombresCiclos(abiertos)}. Si publicas ahora, esas evaluaciones entrarán cuando se actualice sola en la fecha de corte (si dejas las fechas propuestas) o cuando vuelvas a publicar.</p>` : ''}
       <div style="text-align:center;margin-top:12px">
         <button class="evr-btn" id="topPublicar" style="background:#6A2135;color:#fff" onclick="publicarTopProfesores()">Publicar Top ${top.length} · ${medFechas(_topLista.clave)}</button>
       </div>`;
@@ -153,9 +124,7 @@ async function publicarTopProfesores() {
       'Los coordinadores las verán de inmediato.'
     ].filter(Boolean).join('\n\n');
     if (!confirm(aviso)) { btn.disabled = false; return; }
-    await db.collection('config').doc('topProfesores').set({
-      premiaciones: { [clave]: { lugares, publicado: new Date().toLocaleDateString('es-MX') } }
-    }, { merge: true });
+    await topGuardar(clave, { lugares });
     _topRango = null;
     await abrirTopProfesores();
     alert('Medallas publicadas.');
@@ -169,7 +138,9 @@ async function publicarTopProfesores() {
 async function quitarTopProfesores(clave) {
   if (!confirm(`¿Quitar las medallas de ${medFechas(clave)}?\n\nLos coordinadores dejarán de verlas. Las evaluaciones no se borran.`)) return;
   try {
-    await db.collection('config').doc('topProfesores').update({
+    // Si ya pasó su fecha de corte se deja vacía y final, para que no se vuelva a publicar sola
+    if (clave === topClaveVencida()) await topGuardar(clave, { lugares: [], final: true });
+    else await db.collection('config').doc('topProfesores').update({
       [`premiaciones.${clave}`]: firebase.firestore.FieldValue.delete()
     });
     await abrirTopProfesores();

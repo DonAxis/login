@@ -230,6 +230,8 @@ function evdRenderLista() {
 // en el detalle, la colección completa. Se llenan al llegar; si fallan no se muestra nada.
 async function evdPonerMedallas() {
   const datos = await medCargar();
+  // Si ya toca una premiación nueva se publica por detrás (topAutomatico.js) y se repinta
+  topPublicarPendiente(datos).then(async nueva => { if (nueva) { await medCargar(true); evdPonerMedallas(); } });
   document.querySelectorAll('#evdContenido [data-evd-medalla]').forEach(el => {
     const m = medDeProfesor(datos, el.dataset.evdMedalla);
     el.innerHTML = m.length ? medInsignia(m[0], m.length - 1) : '';
