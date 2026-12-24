@@ -1,9 +1,11 @@
 // =============================================================================
 // Medallas de la evaluación docente (Top 1, 2, 3, 5 y 10) — dibujo y lectura
 // =============================================================================
-// Las publica el admin (sice/js/admin/topProfesores.js) y se acumulan por fechas.
+// Hay dos clases (sice/js/admin/topAutomatico.js):
+//   FIJAS: una por semestre, se acumulan. PROVISIONAL: la del semestre en curso, cambia cada día.
 // Documento config/topProfesores:
 //   { premiaciones: { "2026-06_2026-12": { lugares: [uid, uid, ...], publicado } },
+//     provisional: { clave, lugares, dia: 'YYYY-MM-DD' },
 //     visibleProfesores: true/false }   ← ausente = los profesores NO ven sus medallas
 // config es de lectura pública: aquí nunca van nombres ni calificaciones.
 // Lo usan: panel del coordinador, "Mi Evaluación" del profesor y el admin.
@@ -45,10 +47,11 @@ function medCopa(lugar, alto = 44) {
 function medInsignia(m, extra = 0) {
   const n = medNivel(m.lugar);
   if (!n) return '';
-  return `<span style="display:inline-flex;align-items:center;gap:8px;text-align:left" title="Top ${n.num} de la evaluación docente, ${medFechas(m.clave)}">
+  const titulo = `Top ${n.num} de la evaluación docente, ${medFechas(m.clave)}${m.provisional ? '. Provisional: cambia mientras llegan evaluaciones' : ''}`;
+  return `<span style="display:inline-flex;align-items:center;gap:8px;text-align:left;${m.provisional ? 'border:1.5px dashed #aaa;border-radius:10px;padding:3px 8px' : ''}" title="${titulo}">
       ${medCopa(m.lugar)}
       <span style="line-height:1.2;white-space:nowrap"><b style="color:${n.oscuro}">Top ${n.num}</b>${extra > 0 ? ` <small style="color:#666">+${extra}</small>` : ''}<br>
-        <small style="color:#777">${medFechas(m.clave)}</small></span>
+        <small style="color:#777">${m.provisional ? '<i>Provisional</i>' : medFechas(m.clave)}</small></span>
     </span>`;
 }
 
@@ -63,10 +66,18 @@ function medCargar(forzar = false) {
   return _medDoc;
 }
 
-// Medallas de un profesor, de la más nueva a la más vieja: [{ clave, lugar }]
+// Medallas de un profesor: primero la provisional y luego las fijas, de la más nueva a la más
+// vieja: [{ clave, lugar, provisional }]
 function medDeProfesor(datos, profesorId) {
-  return Object.entries((datos && datos.premiaciones) || {})
-    .map(([clave, p]) => ({ clave, lugar: ((p && p.lugares) || []).indexOf(profesorId) + 1 }))
-    .filter(m => m.lugar > 0 && medNivel(m.lugar))
+  const prov = (datos && datos.provisional) || null;
+  const lugar = p => ((p && p.lugares) || []).indexOf(profesorId) + 1;
+  const fijas = Object.entries((datos && datos.premiaciones) || {})
+    // Una publicada a mano del semestre en curso no se repite: ya está la provisional
+    .filter(([clave, p]) => !(prov && prov.clave === clave && !p.final))
+    .map(([clave, p]) => ({ clave, lugar: lugar(p) }))
     .sort((a, b) => b.clave.split('_')[1].localeCompare(a.clave.split('_')[1]) || b.clave.localeCompare(a.clave));
+  // Ya fija: la provisional de esas fechas dejó de contar
+  const cerrada = prov && ((datos.premiaciones || {})[prov.clave] || {}).final;
+  return [...(prov && !cerrada ? [{ clave: prov.clave, lugar: lugar(prov), provisional: true }] : []), ...fijas]
+    .filter(m => m.lugar > 0 && medNivel(m.lugar));
 }

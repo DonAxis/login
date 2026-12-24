@@ -29,7 +29,7 @@ async function abrirTopProfesores() {
 }
 
 function _topPintar(datos) {
-  const publicadas = Object.entries(datos.premiaciones || {}).filter(([, p]) => (p.lugares || []).length).sort((a, b) => b[0].localeCompare(a[0]));
+  const publicadas = Object.entries(datos.premiaciones || {}).filter(([k, p]) => (p.lugares || []).length && (p.final || k !== topClaveSiguiente())).sort((a, b) => b[0].localeCompare(a[0]));
   _topLista = null;
   _repEvalCaja(`
     <div style="text-align:center;margin-bottom:14px"><button class="evr-btn" onclick="abrirReporteEvaluacion()">‹ Volver al reporte</button></div>
@@ -37,7 +37,7 @@ function _topPintar(datos) {
     <p class="evr-nota">Participan todas las carreras; mínimo ${REP_EVAL_MIN_RANKING} alumnos por profesor.
       Cada ciclo cuenta completo en las fechas en que empezó a evaluarse: no se parte ni se repite en la siguiente.
       Al publicar, los coordinadores ven la medalla junto al nombre del profesor (sin la lista ni las calificaciones).<br>
-      <b>Se publican solas:</b> enero–junio desde el 1 de agosto y julio–diciembre desde el 1 de febrero. Aquí solo entras si quieres adelantar, revisar o quitar una.</p>
+      <b>Todo es automático:</b> la medalla provisional del semestre se actualiza una vez al día, y queda fija el 1 de febrero (julio–diciembre) o el 1 de agosto (enero–junio). Aquí puedes revisar el Top 10, premiar otras fechas o quitar una fija.</p>
     <div class="evr-caja">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;justify-content:center">
         <label>Desde<br><input type="month" id="topDesde" value="${_topRango.desde}" style="padding:8px;border:1px solid #ccc;border-radius:6px"></label>
@@ -98,10 +98,11 @@ async function calcularTopProfesores() {
         ${empates.map(p => evrEsc(p.nombre)).join(', ')}. Se ordenó por nombre.</p>` : ''}
       <details style="margin-top:10px;font-size:.88rem;color:#555"><summary style="cursor:pointer">Ciclos que cuentan (${ciclos.length})</summary>${nombresCiclos(ciclos)}</details>
       ${abiertos.length ? `<p class="evr-nota"><b>${abiertos.length === 1 ? '1 ciclo sigue en curso' : `${abiertos.length} ciclos siguen en curso`}</b> y todavía puede recibir evaluaciones:
-        ${nombresCiclos(abiertos)}. Si publicas ahora, esas evaluaciones entrarán cuando se actualice sola en la fecha de corte (si dejas las fechas propuestas) o cuando vuelvas a publicar.</p>` : ''}
+        ${nombresCiclos(abiertos)}. </p>` : ''}
+      ${_topLista.clave === topClaveSiguiente() ? `<p class="evr-nota" style="text-align:center"><b>Semestre en curso.</b> Los coordinadores ya lo ven como provisional (calculado una vez al día); no hay que publicarlo.</p>` : `
       <div style="text-align:center;margin-top:12px">
         <button class="evr-btn" id="topPublicar" style="background:#6A2135;color:#fff" onclick="publicarTopProfesores()">Publicar Top ${top.length} · ${medFechas(_topLista.clave)}</button>
-      </div>`;
+      </div>`}`;
   } catch (e) {
     console.error('Top profesores:', e);
     cont.innerHTML = `<p style="color:#c62828;text-align:center">No se pudo calcular: ${evrEsc(e.message)}</p>`;

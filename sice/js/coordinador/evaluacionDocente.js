@@ -197,7 +197,8 @@ function evdRenderLista() {
     <div class="evd-caja">
       <h3>Profesores</h3>
       <p class="evd-nota"><b style="color:${EVD_ORIGEN.carrera.color}">Esta carrera</b>: solo el ciclo ${evdEsc(_evdCiclo)}.
-        <b style="color:${EVD_ORIGEN.general.color}">General</b>: todas sus clases, en todas las carreras y ciclos.</p>
+        <b style="color:${EVD_ORIGEN.general.color}">General</b>: todas sus clases, en todas las carreras y ciclos.<br>
+        <b>Estos resultados cambian conforme llegan evaluaciones.</b> La medalla <i>provisional</i> se actualiza una vez al día y toma en cuenta todas las carreras; la que lleva fechas ya es definitiva.</p>
       ${EVD_MIN_ALUMNOS > 1 ? `<p class="evd-nota">Para cuidar el anonimato, solo se muestran resultados de profesores con
         al menos ${EVD_MIN_ALUMNOS} alumnos que los evaluaron.</p>` : ''}
       <div class="evd-profes">
@@ -226,7 +227,7 @@ function evdRenderLista() {
   evdPonerMedallas();
 }
 
-// Medallas Top 10 (/evaluacion/medallas.js): en la lista, la más reciente y "+n";
+// Medallas Top 10 (/evaluacion/medallas.js): en la lista, la provisional y la fija más reciente con "+n";
 // en el detalle, la colección completa. Se llenan al llegar; si fallan no se muestra nada.
 async function evdPonerMedallas() {
   const datos = await medCargar();
@@ -234,7 +235,8 @@ async function evdPonerMedallas() {
   topPublicarPendiente(datos).then(async nueva => { if (nueva) { await medCargar(true); evdPonerMedallas(); } });
   document.querySelectorAll('#evdContenido [data-evd-medalla]').forEach(el => {
     const m = medDeProfesor(datos, el.dataset.evdMedalla);
-    el.innerHTML = m.length ? medInsignia(m[0], m.length - 1) : '';
+    const fijas = m.filter(x => !x.provisional);
+    el.innerHTML = m.filter(x => x.provisional).map(x => medInsignia(x)).join('') + (fijas.length ? medInsignia(fijas[0], fijas.length - 1) : '');
   });
   document.querySelectorAll('#evdContenido [data-evd-medallas]').forEach(el => {
     el.innerHTML = medDeProfesor(datos, el.dataset.evdMedallas).map(m => medInsignia(m)).join('');
@@ -727,6 +729,8 @@ function evdEstilos() {
     .evd-origen-nombre { color:var(--evd-o); font-weight:700; font-size:.9rem; }
     .evd-origen .evd-pill { justify-self:end; }
     .evd-origen small { grid-column:1 / -1; color:#888; }
+    [data-evd-medalla] { display:inline-flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+    [data-evd-medalla]:empty { display:none; }
     .evd-medallas { display:flex; flex-wrap:wrap; gap:8px 14px; justify-content:center; }
     .evd-profe .evd-origen { width:170px; box-sizing:border-box; }
     .evd-ficha-persona .evd-origen { width:100%; box-sizing:border-box; }

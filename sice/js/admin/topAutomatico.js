@@ -2,7 +2,10 @@
 // Medallas Top 10 — cálculo y publicación AUTOMÁTICA (admin y coordinador)
 // =============================================================================
 // Nadie tiene que acordarse: a partir de la fecha de corte, el primer coordinador (o admin)
-// que abre Evaluación Docente calcula y guarda la premiación por detrás. Una vez por semestre.
+// que abre Evaluación Docente calcula y guarda la premiación por detrás:
+//   · FIJA (premiaciones): una vez por semestre, en la fecha de corte.
+//   · PROVISIONAL (provisional): la del semestre en curso, la recalcula el primero que entra
+//     cada día (lee todas las evaluaciones del semestre: por eso no se hace en cada entrada).
 //   enero–junio     → se publica desde el 1 de agosto
 //   julio–diciembre → se publica desde el 1 de febrero
 // (un mes después de terminar, para que entren las evaluaciones tardías)
@@ -68,20 +71,26 @@ function topGuardar(clave, premiacion) {
   }, { merge: true });
 }
 
-// Publica la premiación vencida si falta. true = publicó algo. Si falla no molesta a nadie:
-// lo vuelve a intentar quien abra la sección después.
+// Pone al día la premiación fija vencida y la provisional de hoy. true = guardó algo.
+// Si falla no molesta a nadie: lo vuelve a intentar quien abra la sección después.
 let _topRevisado = false;
 async function topPublicarPendiente(datos) {
-  const clave = topClaveVencida();
-  const lista = d => (((d && d.premiaciones) || {})[clave] || {}).final;
-  if (!clave || _topRevisado || lista(datos)) return false;
+  if (_topRevisado) return false;
+  const hoy = new Date();
+  const dia = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+  const vencida = topClaveVencida(hoy), actual = topClaveSiguiente(hoy);
+  const faltaFija = d => !!vencida && !(((d.premiaciones || {})[vencida] || {}).final);
+  const faltaProv = d => !d.provisional || d.provisional.dia !== dia || d.provisional.clave !== actual;
+  if (!faltaFija(datos) && !faltaProv(datos)) return false;
   _topRevisado = true;
   try {
     // Lectura fresca: medCargar devuelve vacío cuando falla y no hay que publicar encima
-    const doc = await db.collection('config').doc('topProfesores').get();
-    if (doc.exists && lista(doc.data())) return false;
-    const { orden } = await topCalcular(...clave.split('_'));
-    await topGuardar(clave, { lugares: orden.slice(0, TOP_LUGARES).map(p => p.id), final: true });
+    const ref = db.collection('config').doc('topProfesores');
+    const doc = await ref.get();
+    const d = doc.exists ? doc.data() : {};
+    const top = async clave => (await topCalcular(...clave.split('_'))).orden.slice(0, TOP_LUGARES).map(p => p.id);
+    if (faltaFija(d)) await topGuardar(vencida, { lugares: await top(vencida), final: true });
+    if (faltaProv(d)) await ref.set({ provisional: { clave: actual, lugares: await top(actual), dia } }, { merge: true });
     return true;
   } catch (e) {
     console.warn('Medallas automáticas:', e.message);
