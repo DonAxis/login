@@ -37,7 +37,7 @@ function _topPintar(datos) {
     <p class="evr-nota">Participan todas las carreras; mínimo ${REP_EVAL_MIN_RANKING} alumnos por profesor.
       Cada ciclo cuenta completo en las fechas en que empezó a evaluarse: no se parte ni se repite en la siguiente.
       Al publicar, los coordinadores ven la medalla junto al nombre del profesor (sin la lista ni las calificaciones).<br>
-      <b>Todo es automático:</b> la medalla provisional del semestre se actualiza una vez al día, y queda fija el 1 de febrero (julio–diciembre) o el 1 de agosto (enero–junio). Aquí puedes revisar el Top 10, premiar otras fechas o quitar una fija.</p>
+      <b>Todo es automático:</b> la medalla provisional del semestre se actualiza una vez al día, y queda fija el 1 de febrero (julio a diciembre) o el 1 de agosto (enero a junio). Aquí puedes revisar el Top 10, premiar otras fechas o quitar una fija.</p>
     <div class="evr-caja">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;justify-content:center">
         <label>Desde<br><input type="month" id="topDesde" value="${_topRango.desde}" style="padding:8px;border:1px solid #ccc;border-radius:6px"></label>

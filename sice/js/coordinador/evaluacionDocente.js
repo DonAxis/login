@@ -183,7 +183,7 @@ function evdRenderLista() {
     <div class="evd-resumen">
       <div class="evd-dato"><b>${delCiclo.length}</b><span>evaluaciones recibidas</span></div>
       <div class="evd-dato"><b>${profesores.length}</b><span>profesores evaluados</span></div>
-      <div class="evd-dato"><b style="color:${evdColor(carrera.general)}">${evdFmt(carrera.general)}</b><span>promedio de la carrera (1–5)</span></div>
+      <div class="evd-dato"><b style="color:${evdColor(carrera.general)}">${evdFmt(carrera.general)}</b><span>promedio de la carrera (1 a 5)</span></div>
     </div>
 
     <div class="evd-caja">
@@ -412,12 +412,11 @@ async function evdVerProfesor(profesorId) {
     ${dim.preguntas.map(txt => {
       const i = idx++;
       const v = aActual.promPreg[i];
-      const na = aActual.noAplica[i];
       return `
       <div class="evd-preg">
-        <div class="evd-preg-txt">${i + 1}. ${evdEsc(txt)}${na ? ` <small>(${na} “no aplica”)</small>` : ''}</div>
+        <div class="evd-preg-txt">${i + 1}. ${evdEsc(txt)}</div>
         <div class="evd-barra"><div style="width:${v ? (v / 5 * 100) : 0}%; background:${evdColor(v)}"></div></div>
-        <b style="color:${evdColor(v)}">${evdFmt(v)}</b>
+        <b style="color:${evdColor(v)}">${v == null && aActual.general != null ? '<small style="font-size:.8em;line-height:1.1;display:inline-block">No aplica</small>' : evdFmt(v)}</b>
       </div>`;
     }).join('')}`).join('');
 
@@ -513,9 +512,9 @@ function evdNumPreguntas() {
 // Promedios: "no aplica" (0) no cuenta. Grupos = promedio de todas sus respuestas juntas.
 function evdAgregar(docs) {
   const n = evdNumPreguntas();
-  const suma = Array(n).fill(0), cuenta = Array(n).fill(0), noAplica = Array(n).fill(0);
+  const suma = Array(n).fill(0), cuenta = Array(n).fill(0);
   docs.forEach(d => d.respuestas.forEach((r, i) => {
-    if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } else if (r === 0) noAplica[i]++;
+    if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; }
   }));
   const grupo = idxs => {
     let s = 0, c = 0;
@@ -531,7 +530,6 @@ function evdAgregar(docs) {
   const ejes = (INSTRUMENTO.ejesRadar || []).map(e => ({ nombre: e.nombre, valor: grupo(e.preguntas.map(p => p - 1)) }));
   return {
     promPreg: suma.map((s, i) => cuenta[i] ? s / cuenta[i] : null),
-    noAplica,
     dims,
     ejes,
     general: grupo([...Array(n).keys()])
@@ -650,7 +648,7 @@ function evdColor(v) {
   if (v >= 3) return '#e08a00';
   return '#c62828';
 }
-function evdFmt(v) { return v == null ? '—' : v.toFixed(2); }
+function evdFmt(v) { return v == null ? '-' : v.toFixed(2); }
 function evdEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

@@ -1,5 +1,5 @@
 // =============================================================================
-// Evaluación Docente — Reporte general (panel admin y tarjeta "Evaluación Escolar" del
+// Evaluación Docente - Reporte general (panel admin y tarjeta "Evaluación Escolar" del
 // coordinador general en controlCoordinador.html: los cambios de aquí se ven en ambos)
 // =============================================================================
 // Resultados de TODA la escuela: promedio general, radar, 4 áreas, pregunta por
@@ -153,11 +153,11 @@ async function _repEvalLeer(modo) {
 
 // Sumas por pregunta + alumnos estimados (por ciclo y grupo, la materia con más respuestas)
 function _repEvalAgregar(docs, nPreg) {
-  const suma = Array(nPreg).fill(0), cuenta = Array(nPreg).fill(0), noAplica = Array(nPreg).fill(0);
+  const suma = Array(nPreg).fill(0), cuenta = Array(nPreg).fill(0);
   const porGrupo = new Map();
   docs.forEach(d => {
     d.respuestas.forEach((r, i) => {
-      if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } else if (r === 0) noAplica[i]++;
+      if (r >= 1 && r <= 5) { suma[i] += r; cuenta[i]++; } // 0 = "No aplica" (evaluaciones viejas): no cuenta ni se muestra
     });
     const g = `${d.ciclo || ''}|${d.codigoGrupo || ''}`;
     if (!porGrupo.has(g)) porGrupo.set(g, new Map());
@@ -166,7 +166,7 @@ function _repEvalAgregar(docs, nPreg) {
   });
   let alumnos = 0;
   porGrupo.forEach(m => { alumnos += Math.max(...m.values()); });
-  return { suma, cuenta, noAplica, alumnos };
+  return { suma, cuenta, alumnos };
 }
 
 function _repEvalPintar(modo, { docs, nPreg }) {
@@ -199,11 +199,10 @@ function _repEvalPintar(modo, { docs, nPreg }) {
     ${dim.preguntas.map(txt => {
       const i = idx++;
       const v = total.cuenta[i] ? total.suma[i] / total.cuenta[i] : null;
-      const na = total.noAplica[i];
       return `<div class="evr-fila" style="grid-template-columns:minmax(0,1fr) 120px 40px">
-        <span>${i + 1}. ${evrEsc(txt)}${na ? ` <small style="color:#999">(${na} no aplica)</small>` : ''}</span>
+        <span>${i + 1}. ${evrEsc(txt)}</span>
         <div class="evr-barra"><div style="width:${v ? v / 5 * 100 : 0}%;background:${evrColor(v)}"></div></div>
-        <b style="color:${evrColor(v)}">${evrFmt(v)}</b>
+        <b style="color:${evrColor(v)}">${v == null ? '<small style="font-size:.8em;line-height:1.1;display:inline-block">No aplica</small>' : evrFmt(v)}</b>
       </div>`;
     }).join('')}`).join('');
 
@@ -233,7 +232,7 @@ function _repEvalPintar(modo, { docs, nPreg }) {
 
   const contenido = `
     <div id="repEvalContenido">
-      <h2 style="color:#6A2135;margin:0 0 2px">Evaluación Docente — Reporte general</h2>
+      <h2 style="color:#6A2135;margin:0 0 2px">Evaluación Docente - Reporte general</h2>
       <p class="evr-nota">${evrEsc(titulo)} · ${ciclos ? 'Ciclos: ' + evrEsc(ciclos) + ' · ' : ''}Escala de frecuencia 1 (Nunca) a 5 (Siempre) · Generado el ${new Date().toLocaleDateString('es-MX')}</p>
 
       <div class="evr-dims" style="margin-bottom:16px">
@@ -335,12 +334,12 @@ function _repEvalRanking(selector, titulo, docs, nPreg) {
       <td style="text-align:center">${p.evaluaciones}</td>
       <td style="text-align:center">${p.materias}</td>
       ${(p.a ? p.a.dims : dims.map(() => ({ valor: null }))).map(dm => `<td style="text-align:center;color:${evrColor(dm.valor)};font-weight:600">${evrFmt(dm.valor)}</td>`).join('')}
-      <td style="text-align:center"><span class="evr-pill" style="background:${evrColor(p.general)};font-size:.9rem;padding:3px 10px">${p.general == null ? '—' : p.general.toFixed(2)}</span></td>
+      <td style="text-align:center"><span class="evr-pill" style="background:${evrColor(p.general)};font-size:.9rem;padding:3px 10px">${p.general == null ? '-' : p.general.toFixed(2)}</span></td>
     </tr>`).join('');
 
   _repEvalCaja(selector + filtro + criterio + `
     <div id="repEvalContenido">
-      <h2 style="color:#6A2135;margin:0 0 2px">Evaluación Docente — Ranking de profesores</h2>
+      <h2 style="color:#6A2135;margin:0 0 2px">Evaluación Docente - Ranking de profesores</h2>
       <p class="evr-nota">${evrEsc(titulo)} · ${evrEsc(nombreFiltro)} · Ordenado por promedio general (1 a 5) · Con ${evrEsc(txtCriterio)} · Generado el ${new Date().toLocaleDateString('es-MX')}</p>
       <p class="evr-nota">Con pocos alumnos un promedio cambia mucho con una sola respuesta: considerar la columna "Alumnos" al comparar.${fuera ? ` ${fuera} profesor${fuera === 1 ? '' : 'es'} con menos de ${evrEsc(txtCriterio.replace('al menos ', ''))} no aparece${fuera === 1 ? '' : 'n'} en el ranking.` : ''}</p>
       <div class="evr-caja">

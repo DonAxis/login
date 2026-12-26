@@ -33,7 +33,7 @@ function evrColor(v) {
   if (v >= 3) return '#e08a00';
   return '#c62828';
 }
-function evrFmt(v) { return v == null ? '—' : v.toFixed(1); }
+function evrFmt(v) { return v == null ? '-' : v.toFixed(1); }
 function evrEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

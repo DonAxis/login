@@ -480,7 +480,7 @@ function señalarFaltantes(faltan) {
 function pantallaComentarios() {
   const campos = estado.pares.map((p, k) => `
     <div class="campo">
-      <label for="com${k}">${esc(p.profesor)} <span style="font-weight:400;color:var(--suave)">— ${esc(p.materia)}</span></label>
+      <label for="com${k}">${esc(p.profesor)} <span style="font-weight:400;color:var(--suave)">- ${esc(p.materia)}</span></label>
       <textarea id="com${k}" data-clave="${esc(p.clave)}" maxlength="${MAX_COMENTARIO}" placeholder="Opcional">${esc(estado.coment[p.clave])}</textarea>
       <small class="contador" id="cnt${k}">${(estado.coment[p.clave] || '').length}/${MAX_COMENTARIO}</small>
     </div>`).join('');
